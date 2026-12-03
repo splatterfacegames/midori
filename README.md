@@ -17,6 +17,18 @@ A procedural nature asset generator for real-time game engines. Midori generates
 - **Seasonal states & interactive workbench** - `[states.<name>]` overlays in a species file (`--state flowering` in CLI, plus live state switcher in the desktop/WebGL workbench) for in-flower, bare, burnt, pruned, or site-form variants
 - **Species presets (68 total)** - 19 classic/bistro/top-down presets, all 29 native south-west Western Australian species (`wa_*`), and 20 planted 1980s–90s Perth street, park and garden species (`perth_*`); see `docs/wa-flora.md`
 
+## Sample glTF Files
+
+Ready-to-inspect glTF 2.0 (`.glb`) exports generated directly by `midori` live in [`samples/`](samples/) — see [`samples/README.md`](samples/README.md) for triangle counts, materials, embedded procedural textures, and exact reproduction commands:
+
+- Broadleaf & conifer trees: [`oak.glb`](samples/oak.glb), [`pine.glb`](samples/pine.glb)
+- Palm & architectural topiary: [`palm.glb`](samples/palm.glb), [`bistro_curved_hedge.glb`](samples/bistro_curved_hedge.glb)
+- Seasonal state & WA native flora: [`perth_jacaranda_flowering.glb`](samples/perth_jacaranda_flowering.glb) (`--state flowering`), [`wa_grass_tree.glb`](samples/wa_grass_tree.glb) (`rosette` family)
+- Zero-alpha opaque foliage mode: [`wa_jarrah_opaque.glb`](samples/wa_jarrah_opaque.glb) (`--foliage opaque`)
+- Nature patch terrain tile: [`temperate_forest_floor_preview.glb`](samples/temperate_forest_floor_preview.glb)
+
+All tree samples carry Midori's default multi-LOD `MSFT_lod` chain (`_LOD0`, `_LOD1`, `_LOD2`) plus Pivot Painter 2.0 wind attributes. In viewers that do not evaluate `MSFT_lod` (such as Blender or Three.js), toggle the individual `_LOD*` scene nodes to inspect one LOD at a time.
+
 ## Installation
 
 ### From source
@@ -334,9 +346,11 @@ midori/
 │   └── midori-desktop/    # Tauri host (excluded from the workspace)
 ├── apps/
 │   └── desktop/        # React + Tauri workbench (Vite, private jethaforge stack)
-└── presets/
-    ├── species/        # Species TOML files
-    └── nature/         # Nature patch TOML files
+├── presets/
+│   ├── species/        # Species TOML files
+│   ├── nature/         # Nature patch TOML files
+│   └── stands/         # Volumetric nature stand TOML files
+└── samples/            # Pre-generated sample glTF 2.0 (.glb) assets
 ```
 
 ## Development Checks
