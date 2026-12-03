@@ -112,7 +112,7 @@
 ### Step 3C — Pacific Northwest (PNW) Temperate Rainforest Biome Pack (PS5 AAA)
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
-- **Status:** `[ ]`
+- **Status:** `[x]` (`1d9cf25` via `factory` job #53)
 - **Depends On:** Step 3B
 - **Deliverables:**
   1. **3 Hero PNW Tree Presets + 3D-Baked Conifer/Cedar/Bigleaf Bough Sprays:**
