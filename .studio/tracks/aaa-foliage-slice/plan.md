@@ -102,7 +102,7 @@
 ### Step 3B — GoT Meadow & Oak Visual Polish
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
-- **Status:** `[ ]`
+- **Status:** `[x]` (`d2dadb1` via `factory` job #49)
 - **Deliverables:**
   1. Soften and curve `susuki_pampas` plumes in `geometric_meadow.rs` + `got_windswept_meadow.toml` / `got_tsushima_meadow.toml` so they arch gracefully downwind (`0.95–1.30m`) with bright silky silver-cream backlit plume tips (`COLOR_0.b >= 0.88` on plume fronds) over a lush `0.35–0.55m` emerald-gold grass sward.
   2. Trim the lone low-hanging outlier twig puff on `got_windswept_oak.toml` and deepen oak bark albedo one notch toward aged charcoal-umber.
