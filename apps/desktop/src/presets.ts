@@ -9,6 +9,8 @@ import bistroCurvedHedgeToml from '../../../presets/species/bistro_curved_hedge.
 import bistroTopiaryBallToml from '../../../presets/species/bistro_topiary_ball.toml?raw';
 import englishIvyToml from '../../../presets/species/english_ivy.toml?raw';
 import ginkgoToml from '../../../presets/species/ginkgo.toml?raw';
+import gotCrimsonMapleToml from '../../../presets/species/got_crimson_maple.toml?raw';
+import gotWindsweptOakToml from '../../../presets/species/got_windswept_oak.toml?raw';
 import italianCypressToml from '../../../presets/species/italian_cypress.toml?raw';
 import japaneseMapleToml from '../../../presets/species/japanese_maple.toml?raw';
 import joshuaPrototypeToml from '../../../presets/species/joshua_prototype.toml?raw';
@@ -38,6 +40,9 @@ import perthQueenslandBoxToml from '../../../presets/species/perth_queensland_bo
 import perthRiverRedGumToml from '../../../presets/species/perth_river_red_gum.toml?raw';
 import perthSugarGumToml from '../../../presets/species/perth_sugar_gum.toml?raw';
 import pineToml from '../../../presets/species/pine.toml?raw';
+import pnwBigleafMapleToml from '../../../presets/species/pnw_bigleaf_maple.toml?raw';
+import pnwDouglasFirToml from '../../../presets/species/pnw_douglas_fir.toml?raw';
+import pnwWesternRedCedarToml from '../../../presets/species/pnw_western_red_cedar.toml?raw';
 import topdownBroadleafToml from '../../../presets/species/topdown_broadleaf.toml?raw';
 import topdownConiferToml from '../../../presets/species/topdown_conifer.toml?raw';
 import topdownShrubToml from '../../../presets/species/topdown_shrub.toml?raw';
@@ -85,6 +90,11 @@ export interface SpeciesPreset {
 }
 
 export const PRESETS: SpeciesPreset[] = [
+  { id: 'got_windswept_oak', label: 'GoT Windswept Oak', toml: gotWindsweptOakToml, group: 'trees' },
+  { id: 'got_crimson_maple', label: 'GoT Crimson Maple', toml: gotCrimsonMapleToml, group: 'trees' },
+  { id: 'pnw_douglas_fir', label: 'PNW Douglas Fir', toml: pnwDouglasFirToml, group: 'trees' },
+  { id: 'pnw_western_red_cedar', label: 'PNW Western Red Cedar', toml: pnwWesternRedCedarToml, group: 'trees' },
+  { id: 'pnw_bigleaf_maple', label: 'PNW Bigleaf Maple', toml: pnwBigleafMapleToml, group: 'trees' },
   { id: 'oak', label: 'Oak', toml: oakToml, group: 'trees' },
   { id: 'linden', label: 'Parisian linden', toml: lindenToml, group: 'trees' },
   { id: 'japanese_maple', label: 'Japanese maple', toml: japaneseMapleToml, group: 'trees' },
@@ -163,9 +173,11 @@ export const PRESETS: SpeciesPreset[] = [
 import alpineMeadowToml from '../../../presets/nature/alpine_meadow.toml?raw';
 import aridScrubToml from '../../../presets/nature/arid_scrub.toml?raw';
 import floweringMeadowToml from '../../../presets/nature/flowering_meadow.toml?raw';
+import gotWindsweptMeadowToml from '../../../presets/nature/got_windswept_meadow.toml?raw';
 import pampasMeadowToml from '../../../presets/nature/pampas_meadow.toml?raw';
 import perthJacarandaCarpetNatureToml from '../../../presets/nature/perth_jacaranda_carpet.toml?raw';
 import perthVergeLawnNatureToml from '../../../presets/nature/perth_verge_lawn.toml?raw';
+import pnwRainforestFloorToml from '../../../presets/nature/pnw_rainforest_floor.toml?raw';
 import temperateForestFloorToml from '../../../presets/nature/temperate_forest_floor.toml?raw';
 import waBanksiaWoodlandFloorNatureToml from '../../../presets/nature/wa_banksia_woodland_floor.toml?raw';
 import waJarrahForestFloorNatureToml from '../../../presets/nature/wa_jarrah_forest_floor.toml?raw';
@@ -173,6 +185,16 @@ import waCoastalDuneNatureToml from '../../../presets/nature/wa_coastal_dune.tom
 import waPaperbarkWetlandEdgeNatureToml from '../../../presets/nature/wa_paperbark_wetland_edge.toml?raw';
 
 export const NATURE_PRESETS: SpeciesPreset[] = [
+  {
+    id: 'got_windswept_meadow',
+    label: 'GoT Windswept Meadow (3D Zero-Alpha)',
+    toml: gotWindsweptMeadowToml,
+  },
+  {
+    id: 'pnw_rainforest_floor',
+    label: 'PNW Rainforest Floor (3D Zero-Alpha)',
+    toml: pnwRainforestFloorToml,
+  },
   { id: 'pampas_meadow', label: 'Susuki pampas field', toml: pampasMeadowToml },
   { id: 'alpine_meadow', label: 'Alpine meadow', toml: alpineMeadowToml },
   { id: 'flowering_meadow', label: 'Flowering meadow', toml: floweringMeadowToml },
@@ -189,13 +211,15 @@ export const NATURE_PRESETS: SpeciesPreset[] = [
 /**
  * Built-in volumetric NatureStand presets, bundled straight from `presets/stands/`.
  */
+import gotTsushimaMeadowStandToml from '../../../presets/stands/got_tsushima_meadow.toml?raw';
+import perthPinePlantationStandToml from '../../../presets/stands/perth_pine_plantation.toml?raw';
+import pnwOldGrowthRainforestStandToml from '../../../presets/stands/pnw_old_growth_rainforest.toml?raw';
 import waBanksiaWoodlandStandToml from '../../../presets/stands/wa_banksia_woodland.toml?raw';
 import waJarrahMarriForestStandToml from '../../../presets/stands/wa_jarrah_marri_forest.toml?raw';
 import waTuartWoodlandStandToml from '../../../presets/stands/wa_tuart_woodland.toml?raw';
 import waPaperbarkSwampStandToml from '../../../presets/stands/wa_paperbark_swamp.toml?raw';
 import waFloodedGumFringeStandToml from '../../../presets/stands/wa_flooded_gum_fringe.toml?raw';
 import waCoastalHeathStandToml from '../../../presets/stands/wa_coastal_heath.toml?raw';
-import perthPinePlantationStandToml from '../../../presets/stands/perth_pine_plantation.toml?raw';
 
 export interface StandPreset {
   id: string;
@@ -206,6 +230,18 @@ export interface StandPreset {
 }
 
 export const STAND_PRESETS: StandPreset[] = [
+  {
+    id: 'got_tsushima_meadow',
+    label: 'GoT Tsushima Meadow',
+    toml: gotTsushimaMeadowStandToml,
+    groundRgb: [0.22, 0.25, 0.13],
+  },
+  {
+    id: 'pnw_old_growth_rainforest',
+    label: 'PNW Old-Growth Rainforest',
+    toml: pnwOldGrowthRainforestStandToml,
+    groundRgb: [0.14, 0.11, 0.08],
+  },
   {
     id: 'wa_banksia_woodland',
     label: 'WA Banksia woodland',

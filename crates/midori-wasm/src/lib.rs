@@ -329,7 +329,9 @@ impl MidoriGenerator {
 
     /// Generate the species' material maps.
     ///
-    /// Returns `{ bark_albedo, bark_normal, leaf_card }`, each a
+    /// Returns `{ bark_albedo, bark_normal, leaf_card }` plus the opt-in
+    /// `leaf_normal`, `leaf_back_albedo`, `leaf_roughness_transmission`, and
+    /// `bark_coating` maps whenever the species bakes them. Each is a
     /// `GeneratedMap`: `png` carries PNG bytes for blob URLs and file
     /// inspection; `rgba` carries the same image as `{ data, width, height }`
     /// raw RGBA8 (top row first — the glTF/`TextureSource` V convention) for
@@ -377,6 +379,26 @@ impl MidoriGenerator {
                 .transpose()?,
             organ_albedo: textures
                 .organ_albedo
+                .as_ref()
+                .map(GeneratedMap::strict)
+                .transpose()?,
+            leaf_normal: textures
+                .leaf_normal
+                .as_ref()
+                .map(GeneratedMap::strict)
+                .transpose()?,
+            leaf_back_albedo: textures
+                .leaf_back_albedo
+                .as_ref()
+                .map(GeneratedMap::strict)
+                .transpose()?,
+            leaf_roughness_transmission: textures
+                .leaf_roughness_transmission
+                .as_ref()
+                .map(GeneratedMap::strict)
+                .transpose()?,
+            bark_coating: textures
+                .bark_coating
                 .as_ref()
                 .map(GeneratedMap::strict)
                 .transpose()?,
@@ -477,10 +499,27 @@ impl MidoriNatureGenerator {
             .enumerate()
             .map(|(index, prototype)| {
                 let layer = self.patch.groundcover.layers.get(index);
+                let is_geometric = prototype.lods.iter().any(|lod| {
+                    lod.mesh.submeshes.iter().any(|submesh| {
+                        submesh.material == midori_core::MaterialType::GeometricFoliage
+                    })
+                });
+                let uses_alpha = prototype.lods.iter().any(|lod| {
+                    lod.mesh.submeshes.iter().any(|submesh| {
+                        matches!(
+                            submesh.material,
+                            midori_core::MaterialType::Leaves
+                                | midori_core::MaterialType::Organ
+                                | midori_core::MaterialType::Impostor
+                        )
+                    })
+                });
                 NaturePrototypeOutput {
                     name: prototype.name,
                     kind: groundcover_kind_name(prototype.kind).to_string(),
                     uses_card_atlas: layer.is_some_and(|l| l.cards.is_some()),
+                    is_geometric,
+                    alpha_mode: if uses_alpha { "masked" } else { "opaque" },
                     color_base: layer
                         .map(|l| l.color_base.clone())
                         .filter(|c| !c.is_empty()),
@@ -606,6 +645,10 @@ pub fn generate_stand_preview_from_toml(
     )
     .map_err(|e| js_error("generation", format_args!("Stand generation error: {e}")))?;
 
+    let is_geometric = stand
+        .meadow_strata
+        .iter()
+        .any(|meadow| meadow.layer.geometry.is_some());
     let out = StandPreviewOutput {
         name: preview.name,
         biome: preview.biome,
@@ -614,6 +657,8 @@ pub fn generate_stand_preview_from_toml(
         lod0: MeshPreviewOutput::from_mesh(&preview.lod0_mesh, "stand_lod0"),
         lod1: MeshPreviewOutput::from_mesh(&preview.lod1_mesh, "stand_lod1"),
         lod2: MeshPreviewOutput::from_mesh(&preview.lod2_mesh, "stand_lod2"),
+        is_geometric,
+        alpha_mode: if is_geometric { "opaque" } else { "masked" },
         stats: preview.stats,
     };
     serde_wasm_bindgen::to_value(&out)
@@ -630,6 +675,10 @@ struct StandPreviewOutput {
     lod0: MeshPreviewOutput,
     lod1: MeshPreviewOutput,
     lod2: MeshPreviewOutput,
+    /// True when the stand contributes zero-alpha geometric meadow strata.
+    is_geometric: bool,
+    /// Alpha mode for those geometric strata (`"opaque"` when present).
+    alpha_mode: &'static str,
     stats: StandTileStats,
 }
 
@@ -658,6 +707,11 @@ struct NaturePrototypeOutput {
     kind: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     uses_card_atlas: bool,
+    /// True for zero-alpha 3D geometric meadow/rainforest prototypes.
+    is_geometric: bool,
+    /// Material alpha mode: `"opaque"` for geometric forms, otherwise
+    /// `"masked"` (or `"opaque"` for solid rock/log prototypes).
+    alpha_mode: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_base: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -690,6 +744,33 @@ struct NaturePreviewStats {
 #[derive(serde::Serialize)]
 struct MeshOutput {
     lods: Vec<LodOutput>,
+    /// Baked 32³ canopy sky-visibility volume (present only when the species
+    /// enables `canopy.sky_visibility`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sky_visibility: Option<SkyVisibilityOutput>,
+}
+
+/// Compact canopy optical-depth volume for WebGL upload. `data` is the
+/// x-fastest u8 visibility grid encoded as base64.
+#[derive(serde::Serialize)]
+struct SkyVisibilityOutput {
+    origin: [f32; 3],
+    extent: [f32; 3],
+    side: u32,
+    encoding: &'static str,
+    data: String,
+}
+
+impl From<&midori_core::SkyVisibilityVolume> for SkyVisibilityOutput {
+    fn from(volume: &midori_core::SkyVisibilityVolume) -> Self {
+        Self {
+            origin: [volume.origin.x, volume.origin.y, volume.origin.z],
+            extent: [volume.extent.x, volume.extent.y, volume.extent.z],
+            side: volume.side,
+            encoding: "u8",
+            data: volume.to_base64(),
+        }
+    }
 }
 
 /// Single LOD level output.
@@ -806,6 +887,14 @@ struct MapsOutput {
     upper_bark_normal: Option<GeneratedMap>,
     #[serde(skip_serializing_if = "Option::is_none")]
     organ_albedo: Option<GeneratedMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leaf_normal: Option<GeneratedMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leaf_back_albedo: Option<GeneratedMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leaf_roughness_transmission: Option<GeneratedMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bark_coating: Option<GeneratedMap>,
 }
 
 /// Single mesh output (for generate_lod).
@@ -913,6 +1002,7 @@ impl MeshOutput {
                     screen_height: lod.screen_height,
                 })
                 .collect(),
+            sky_visibility: lods.sky_visibility.as_ref().map(SkyVisibilityOutput::from),
         }
     }
 }

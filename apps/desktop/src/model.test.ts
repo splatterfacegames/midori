@@ -260,7 +260,7 @@ describe('MidoriModel', () => {
     }
   });
 
-  it('generates opaque single-tree foliage with zero alpha materials and previews all 7 volumetric stands', () => {
+  it('generates opaque single-tree foliage with zero alpha materials and previews all 9 volumetric stands', () => {
     model.loadPreset('wa_jarrah');
     model.setFoliageMode('opaque');
     expect(model.getState().foliageMode).toBe('opaque');
@@ -269,7 +269,13 @@ describe('MidoriModel', () => {
     expect([...glb[0].data.slice(0, 4)]).toEqual([0x67, 0x6c, 0x54, 0x46]);
     model.setFoliageMode('cutout');
 
-    expect(STAND_PRESETS.length).toBe(7);
+    expect(STAND_PRESETS.length).toBe(9);
+    expect(STAND_PRESETS.find((p) => p.id === 'got_tsushima_meadow')?.groundRgb).toEqual([
+      0.22, 0.25, 0.13,
+    ]);
+    expect(STAND_PRESETS.find((p) => p.id === 'pnw_old_growth_rainforest')?.groundRgb).toEqual([
+      0.14, 0.11, 0.08,
+    ]);
     for (const preset of STAND_PRESETS) {
       model.loadStandPreset(preset.id);
       const st = model.getState();

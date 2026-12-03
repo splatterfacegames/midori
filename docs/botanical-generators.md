@@ -282,3 +282,15 @@ Two things to know when writing states:
 See "Generator gaps" in `docs/wa-flora.md` for the list kept against real
 species (fan palms, aerial roots, pollard knuckles, grafted multi-trunk
 mallees, per-organ materials).
+
+## AAA foliage, glTF optics, and Godot 4
+
+The PS5 stylized-real hero pipeline — biological
+`GeneratorFamily::SpaceColonization` scaffolds, pipe-model limbs, 3D-baked
+bough atlases, `DomedBough` clusters, 32³ sky visibility, zero-alpha
+geometric meadows, and ecological niche placement — is documented in
+[`aaa-foliage.md`](aaa-foliage.md). That document also defines the exact
+glTF 2.0 botanical-optics contract (`KHR_materials_diffuse_transmission`,
+`extras.midori` texture indices, and the sky-visibility volume) and provides
+ready-to-paste Godot 4 Forward+/Mobile shaders for hero foliage, weathered
+bark, and zero-alpha geometric groundcover.

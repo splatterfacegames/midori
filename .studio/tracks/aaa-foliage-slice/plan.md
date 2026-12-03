@@ -153,7 +153,7 @@
 ### Step 5 — WASM Bindings, WASM Bundle Rebuild & Godot/glTF Docs
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
-- **Status:** `[ ]`
+- **Status:** `[x]`
 - **Depends On:** Step 3C
 - **Allowed Files:**
   - `crates/midori-wasm/src/lib.rs`
