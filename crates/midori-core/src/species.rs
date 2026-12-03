@@ -1761,7 +1761,7 @@ pub struct TextureParams {
         skip_serializing_if = "is_default_bough_resolution"
     )]
     pub bough_resolution: u32,
-    /// Number of curved 3D leaves on the baked bough/sprig (15..=32).
+    /// Number of curved 3D leaves on the baked bough/sprig (15..=48).
     #[serde(
         default = "default_bough_leaf_count",
         skip_serializing_if = "is_default_bough_leaf_count"
@@ -2358,8 +2358,8 @@ impl Species {
         );
         check(
             "textures.bough_leaf_count",
-            "must be in 15..=32",
-            (15..=32).contains(&self.textures.bough_leaf_count),
+            "must be in 15..=48",
+            (15..=48).contains(&self.textures.bough_leaf_count),
         );
         check(
             "textures.leaf_transmission",

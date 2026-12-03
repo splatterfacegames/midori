@@ -889,7 +889,9 @@ fn generate_canopy_cards(
 }
 
 /// Generate gently cupped six-triangle bough clusters. Each leaf instance
-/// becomes one arched sub-canopy puff with bent sub-lobe normals.
+/// becomes one arched sub-canopy puff with bent sub-lobe normals. Cards are
+/// pitched/yawed around the clump outward vector so neighboring sprays
+/// interlock in 3D, while UV v=1 stays anchored toward the parent branch.
 fn generate_domed_boughs(
     leaves: &[Leaf],
     config: &LeafConfig,
@@ -900,15 +902,49 @@ fn generate_domed_boughs(
     for (i, leaf) in leaves.iter().enumerate() {
         let mut rng = Rng::from_seed(tree.seed ^ (i as u64).wrapping_mul(0xD0AE_D1B0_4C39_2A77));
         let out = canopy.outward(i, leaf.position);
-        let leaf_normal = leaf.rotation * Vec3::Z;
-        let normal = (leaf_normal * 0.35 + out * 0.65)
+        let (out_tangent, out_bitangent) = create_basis(out);
+        let tilt = rng.range(45.0_f32.to_radians(), 65.0_f32.to_radians());
+        let tilt_azimuth = rng.range(0.0, TAU);
+        let tilt_axis = out_tangent * tilt_azimuth.cos() + out_bitangent * tilt_azimuth.sin();
+        let normal = (Quat::from_axis_angle(tilt_axis, tilt) * out)
             .try_normalize()
-            .unwrap_or(Vec3::Y);
-        let (tangent, bitangent) = create_basis(normal);
+            .unwrap_or(out);
+
+        // The bough atlas carries its petiole/stem at v=1. Aim that edge back
+        // into the parent limb instead of letting a random basis roll it skyward.
+        let clump = canopy.leaf_clump.get(i).copied().unwrap_or(0);
+        let clump_center = canopy
+            .clump_center
+            .get(clump)
+            .copied()
+            .unwrap_or(canopy.crown_center);
+        let branch_base = tree
+            .get_stem(leaf.stem_id)
+            .and_then(|stem| stem.segments.first())
+            .map(|segment| segment.start)
+            .unwrap_or(clump_center);
+        let inward_target = branch_base.lerp(clump_center, 0.20);
+        let inward_world = inward_target - leaf.position;
+        let inward_flat = inward_world - normal * inward_world.dot(normal);
+        let inward = inward_flat.try_normalize().unwrap_or_else(|| {
+            let away = -out;
+            let away_flat = away - normal * away.dot(normal);
+            away_flat
+                .try_normalize()
+                .unwrap_or_else(|| create_basis(normal).0)
+        });
+        let mut bitangent = -inward;
+        let tangent = bitangent
+            .cross(normal)
+            .try_normalize()
+            .unwrap_or_else(|| create_basis(normal).0);
+        bitangent = normal.cross(tangent).try_normalize().unwrap_or(bitangent);
+
         let phase = rng.range(0.0, TAU);
         let size = leaf.scale * rng.range(1.85, 2.25);
         let center = leaf.position + normal * (size * 0.035);
-        let uv_rotation = rng.range(-0.35, 0.35);
+        let dome_depth = rng.range(0.18, 0.24);
+        let uv_rotation = rng.range(-22.0_f32.to_radians(), 22.0_f32.to_radians());
         let (uv_s, uv_c) = uv_rotation.sin_cos();
         let uv_scale = rng.range(0.92, 1.08);
         let uv_offset = Vec2::new(rng.range(-0.04, 0.04), rng.range(-0.04, 0.04));
@@ -924,7 +960,7 @@ fn generate_domed_boughs(
                 (
                     radial_dir * radius,
                     radial_dir,
-                    0.11 + 0.025 * (angle * 2.0 - phase).cos(),
+                    dome_depth + 0.025 * (angle * 2.0 - phase).cos(),
                     Vec2::new(
                         0.5 + angle.cos() * 0.46 * lobe,
                         0.5 - angle.sin() * 0.46 * lobe,

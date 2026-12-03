@@ -710,7 +710,15 @@ fn generate_single_lod(
 
         let leaf_config = LeafConfig {
             max_leaves: (species.leaves.count as f32 * level.leaf_reduction) as u32,
-            geometry: level.leaf_geometry,
+            // Authored domed-bough heroes keep their volumetric clusters when a
+            // generic LOD preset asks for crossed cards.
+            geometry: if species.leaves.geometry == LeafGeometry::DomedBough
+                && level.leaf_geometry == LeafGeometry::CrossBillboard
+            {
+                LeafGeometry::DomedBough
+            } else {
+                level.leaf_geometry
+            },
             shape: species.leaves.shape,
             polygon_resolution: 0, // Use shape's recommended resolution
             up_influence: species.leaves.up_influence,

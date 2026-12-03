@@ -670,7 +670,7 @@
         "bough_leaf_count": {
           "type": "integer",
           "minimum": 15,
-          "maximum": 32,
+          "maximum": 48,
           "default": 24
         },
         "bough_seed": {

@@ -36,7 +36,7 @@ impl BoughBakeConfig {
             .unwrap_or_else(|| species_texture_seed(species) ^ 0xB0A6_1EAF);
         Self {
             resolution: species.textures.bough_resolution.clamp(16, 2048),
-            leaf_count: species.textures.bough_leaf_count.clamp(15, 32),
+            leaf_count: species.textures.bough_leaf_count.clamp(15, 48),
             seed,
         }
     }
@@ -128,7 +128,7 @@ pub fn bake_bough_atlas(species: &Species) -> BoughAtlas {
 /// Bake a bough atlas with an explicit configuration.
 pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig) -> BoughAtlas {
     let resolution = config.resolution.clamp(16, 2048);
-    let leaf_count = config.leaf_count.clamp(15, 32) as usize;
+    let leaf_count = config.leaf_count.clamp(15, 48) as usize;
     let mut rng = Rng::from_seed(config.seed);
     let leaf_shape = species.textures.leaf_shape;
     let leaf_color = species.textures.leaf_color.unwrap_or([0.24, 0.44, 0.15]);
@@ -173,9 +173,10 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
         }
         for k in 0..count {
             let t = if twig_index == 0 {
-                0.42 + 0.54 * (k as f32 + 0.5) / count as f32
+                // Start at the foot of the shoot so basal leaves hide the stem.
+                0.03 + 0.94 * (k as f32 + 0.5) / count as f32
             } else {
-                0.16 + 0.80 * (k as f32 + 0.5) / count as f32
+                0.10 + 0.86 * (k as f32 + 0.5) / count as f32
             };
             let (node, tangent) = sample_twig(twig, t);
             let side = if (k + twig_index).is_multiple_of(2) {
@@ -184,12 +185,19 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
                 -1.0
             };
             let (right, _) = create_basis(tangent);
-            let spread = if twig_index == 0 { 0.68 } else { 0.92 };
-            let mut dir = (tangent * (0.48 + 0.10 * (1.0 - t))
-                + right * (side * spread)
-                + Vec3::Y * 0.20
-                + Vec3::Z * rng.range(-0.10, 0.14))
-            .normalize_or_zero();
+            let spread = if twig_index == 0 { 0.78 } else { 0.96 };
+            let mut dir = if twig_index == 0 && k < 2 {
+                // Basal pair sweeps out and down across the lower woody stem.
+                (tangent * -0.20 + right * (side * 0.98) - Vec3::Y * 0.25
+                    + Vec3::Z * rng.range(-0.10, 0.14))
+                .normalize_or_zero()
+            } else {
+                (tangent * (0.48 + 0.10 * (1.0 - t))
+                    + right * (side * spread)
+                    + Vec3::Y * 0.20
+                    + Vec3::Z * rng.range(-0.10, 0.14))
+                .normalize_or_zero()
+            };
             if dir.length_squared() < 1.0e-6 {
                 dir = Vec3::Y;
             }
@@ -291,7 +299,7 @@ fn build_spray_twigs(rng: &mut Rng) -> Vec<SprayTwig> {
         radii: main_radii,
     });
 
-    let sub_count = 3 + rng.index(3);
+    let sub_count = 4 + rng.index(2);
     for i in 0..sub_count {
         let t0 = 0.20 + 0.64 * i as f32 / (sub_count - 1).max(1) as f32;
         let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };

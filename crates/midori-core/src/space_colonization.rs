@@ -23,6 +23,7 @@ const MAX_TWIG_STEPS: usize = 3;
 const ATTRACTOR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 const TWIG_SEED: u64 = 0xD1B5_4A32_D192_ED03;
 const SCAFFOLD_SEED: u64 = 0x5CAFF0_1D5EED;
+const CROWN_FORK_SEED: u64 = 0xC40A_F04C;
 const SMOOTHING_PASSES: usize = 2;
 
 #[derive(Debug, Clone)]
@@ -144,11 +145,12 @@ pub fn generate_space_colonization(
     let mut attractors = scatter_attractors(species, &growth, &trunk, seed);
     let cell_size = growth.influence_radius.abs().max(0.1);
     let scaffold = scaffold_nodes(trunk_node_count, seed);
+    let crown_fork = seed_crown_fork(&mut nodes, trunk_node_count, &growth, seed);
     let mut growth_grid = SpatialGrid::new(cell_size);
     let mut avoid_grid = SpatialGrid::new(cell_size);
     for (index, node) in nodes.iter().enumerate() {
         avoid_grid.insert(index, node.position);
-        if scaffold.contains(&index) {
+        if scaffold.contains(&index) || crown_fork.contains(&index) {
             growth_grid.insert(index, node.position);
         }
     }
@@ -557,26 +559,66 @@ fn add_twigs(
 }
 
 fn scaffold_nodes(trunk_node_count: usize, seed: u64) -> Vec<usize> {
-    if trunk_node_count == 0 {
+    if trunk_node_count < 2 {
         return Vec::new();
     }
     let top = trunk_node_count - 1;
     let mut rng = Rng::from_seed(seed ^ SCAFFOLD_SEED);
-    let count = 3 + rng.index(3);
+    let count = 2 + rng.index(2);
     let mut scaffold = Vec::with_capacity(count);
     for i in 0..count {
-        let fraction = if i + 1 == count {
-            1.0
-        } else {
-            let base = 0.32 + 0.68 * i as f32 / (count - 1).max(1) as f32;
-            (base + rng.range(-0.025, 0.025)).clamp(0.24, 0.92)
-        };
+        let base = 0.30 + 0.18 * i as f32;
+        let fraction = (base + rng.range(-0.025, 0.025)).clamp(0.24, 0.72);
         let index = (fraction * top as f32).round() as usize;
-        if !scaffold.contains(&index) {
+        if index < top && !scaffold.contains(&index) {
             scaffold.push(index);
         }
     }
     scaffold
+}
+
+/// Seed 4-5 muscular primary limbs at the bole tip. The trunk therefore flows
+/// into a fork instead of ending in a thick flat cap, and each limb starts
+/// with a pipe-model share of the trunk-top radius.
+fn seed_crown_fork(
+    nodes: &mut Vec<Node>,
+    trunk_node_count: usize,
+    growth: &GrowthParams,
+    seed: u64,
+) -> Vec<usize> {
+    if trunk_node_count < 2 {
+        return Vec::new();
+    }
+    let top = trunk_node_count - 1;
+    let top_position = nodes[top].position;
+    let top_direction = (top_position - nodes[top - 1].position)
+        .try_normalize()
+        .unwrap_or(Vec3::Y);
+    let (tangent, bitangent) = create_basis(top_direction);
+    let mut rng = Rng::from_seed(seed ^ CROWN_FORK_SEED);
+    let count = 4 + rng.index(2);
+    let step = growth.step_length.abs().max(0.05);
+    let mut fork = Vec::with_capacity(count);
+    for i in 0..count {
+        let azimuth = i as f32 / count as f32 * TAU + rng.range(-0.20, 0.20);
+        let horizontal = tangent * azimuth.cos() + bitangent * azimuth.sin();
+        let elevation = rng.range(30.0_f32.to_radians(), 55.0_f32.to_radians());
+        let direction =
+            (horizontal * elevation.cos() + Vec3::Y * elevation.sin() + top_direction * 0.20)
+                .try_normalize()
+                .unwrap_or(Vec3::Y);
+        let position = top_position + direction * (step * rng.range(1.10, 1.55));
+        let index = nodes.len();
+        nodes.push(Node {
+            position,
+            parent: Some(top),
+            children: Vec::new(),
+            depth: 1,
+        });
+        nodes[top].children.push(index);
+        fork.push(index);
+    }
+    fork
 }
 
 fn chaikin_smooth(points: &[Vec3], passes: usize) -> Vec<Vec3> {
@@ -771,9 +813,18 @@ fn organic_branch_radii(
             Some(parent) => chains[parent].end_radius,
             None => radii[chain.anchor],
         };
-        let start_radius = (parent_radius * chain.share)
-            .max(chain.min_base)
-            .min(parent_radius);
+        let start_radius = if chain.parent_chain.is_none() {
+            // Primary forks take a muscular but continuous share of the bole
+            // they leave, hiding the old flat trunk-top cut.
+            let ratio = 0.50 + 0.18 * hash01(seed ^ chain.nodes[0] as u64, chain.anchor);
+            let cap = parent_radius * 0.68;
+            let floor = chain.min_base.min(cap);
+            (parent_radius * ratio).clamp(floor, cap)
+        } else {
+            (parent_radius * chain.share)
+                .max(chain.min_base)
+                .min(parent_radius)
+        };
         let length: f32 = chain
             .nodes
             .windows(2)
@@ -852,9 +903,16 @@ fn scatter_attractors(
     let crown = &species.crown;
     let height = species.trunk.height.abs().max(0.5);
     let width = crown.width_ratio.abs().max(0.25);
-    let radius_x = height * 0.56 * width;
-    let radius_y = height * 0.29;
-    let radius_z = height * (0.24 + 0.08 * width);
+    let (center_fraction, radius_y_fraction) = match crown.shape {
+        CrownShape::Spherical => (0.78, 0.38),
+        CrownShape::Hemispherical => (0.72, 0.34),
+        CrownShape::Conical => (0.68, 0.38),
+        CrownShape::Flame => (0.76, 0.40),
+        CrownShape::Columnar => (0.70, 0.42),
+    };
+    let radius_x = height * (0.28 + 0.15 * width);
+    let radius_y = height * radius_y_fraction;
+    let radius_z = height * (0.26 + 0.14 * width);
     let mut wind = Vec3::new(growth.wind_vector[0], 0.0, growth.wind_vector[2]);
     if wind.length_squared() > 1.0e-8 {
         wind = wind.normalize();
@@ -866,8 +924,10 @@ fn scatter_attractors(
         .first()
         .map(|segment| segment.start)
         .unwrap_or(Vec3::ZERO);
-    let center =
-        base + Vec3::Y * (height * 0.62) + wind * (height * (0.04 + 0.05 * growth.wind_strength));
+    let center = base
+        + Vec3::Y * (height * center_fraction)
+        + wind * (height * (0.04 + 0.05 * growth.wind_strength));
+    let lobe_phase = (seed as f32 * 0.000_137) % TAU;
 
     let mut attractors = Vec::with_capacity(count);
     let max_attempts = count.saturating_mul(200).max(1_000);
@@ -894,11 +954,20 @@ fn scatter_attractors(
             CrownShape::Flame => (1.0 - local.y * local.y * 0.55).max(0.1),
             CrownShape::Columnar => 0.72,
         };
+        let azimuth = local.z.atan2(local.x);
+        let cauliflower = 1.0
+            + 0.08 * (azimuth * 3.0 + lobe_phase).sin()
+            + 0.05 * (azimuth * 5.0 - local.y * 2.0).cos()
+            + 0.04 * (local.y * 4.0 + lobe_phase).sin();
+        let radial_limit = radial_limit * cauliflower;
         if local.x * local.x + local.z * local.z > radial_limit * radial_limit {
             continue;
         }
-        let position =
-            center + Vec3::new(local.x * radius_x, local.y * radius_y, local.z * radius_z);
+        let lower = ((1.0 - local.y) * 0.5).clamp(0.0, 1.0);
+        let asymmetric_lobe = 0.5 + 0.5 * (azimuth * 2.0 - lobe_phase).cos();
+        let position = center
+            + Vec3::new(local.x * radius_x, local.y * radius_y, local.z * radius_z)
+            - Vec3::Y * (height * 0.055 * lower * asymmetric_lobe);
         if growth.crown_windows.iter().any(|window| {
             position.distance_squared(Vec3::from_array(window.center))
                 < window.radius * window.radius

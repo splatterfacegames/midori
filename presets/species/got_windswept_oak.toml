@@ -13,10 +13,10 @@ family = "space_colonization"
 notes = "Attractor-grown coastal oak with directional wind sculpt, negative-space crown windows and pipe-model limbs."
 
 [growth]
-attractor_count = 560
+attractor_count = 900
 influence_radius = 6.0
-kill_radius = 0.42
-step_length = 0.38
+kill_radius = 0.55
+step_length = 0.65
 phototropism = 0.28
 wind_vector = [1.0, 0.12, 0.28]
 wind_strength = 0.55
@@ -30,13 +30,13 @@ root_buttress_flare = 1.65
 root_buttress_height = 1.25
 branch_collar_swell = 1.48
 crown_windows = [
-    { center = [1.05, 5.25, 0.40], radius = 0.85 },
-    { center = [-1.25, 4.65, -0.20], radius = 0.70 },
-    { center = [0.20, 6.45, 0.05], radius = 0.62 },
+    { center = [1.25, 6.65, 0.40], radius = 0.90 },
+    { center = [-1.45, 7.55, -0.20], radius = 0.78 },
+    { center = [0.20, 9.05, 0.05], radius = 0.68 },
 ]
 
 [trunk]
-height = 7.6
+height = 9.8
 height_variance = 0.08
 radius = 0.60
 taper = 0.74
@@ -51,12 +51,12 @@ buttress = 1.2
 shape = "spherical"
 offset = 0.22
 density = 1.0
-width_ratio = 1.90
+width_ratio = 1.28
 
 [leaves]
-count = 1900
+count = 3800
 min_level = 2
-size = 0.62
+size = 0.78
 size_variance = 0.22
 distribution = "endpoint"
 geometry = "domed_bough"
@@ -69,9 +69,9 @@ normal_blend = 0.86
 up_bias = 0.28
 clump_weight = 0.74
 clump_level = 1
-crown_fill = 0
+crown_fill = 950
 shell = 0.24
-single_sided = true
+single_sided = false
 vertex_color = "tint_ao"
 tint_variation = 0.20
 hue_variation = 0.14
@@ -87,11 +87,11 @@ resolution = 1024
 bark_style = "furrowed"
 leaf_shape = "lobed"
 leaf_card = "cluster"
-bark_color = [0.40, 0.35, 0.29]
-leaf_color = [0.24, 0.44, 0.15]
+bark_color = [0.24, 0.20, 0.16]
+leaf_color = [0.30, 0.50, 0.14]
 bough_baker = true
 bough_resolution = 1024
-bough_leaf_count = 26
+bough_leaf_count = 44
 bough_seed = 42041
 bark_coating = true
 leaf_transmission = 0.48
@@ -123,7 +123,7 @@ target_triangles = 12000
 max_triangles = 18000
 branch_levels = 3
 leaf_geometry = "domed_bough"
-leaf_reduction = 0.45
+leaf_reduction = 0.38
 ring_resolution = [12, 8, 5, 4]
 screen_height = 0.2
 crown_impostor = false
