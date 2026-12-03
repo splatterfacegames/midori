@@ -276,7 +276,7 @@ pub fn build_grass_clump(
     finish_geometric_mesh(mesh)
 }
 
-/// Tall arching susuki/pampas clump with lush multi-tiered 3D seed plumes.
+/// Softly arching susuki/pampas clump with layered silky downwind plumes.
 pub fn build_pampas_clump(
     layer: &GroundcoverLayer,
     config: &GeometricMeadowConfig,
@@ -285,7 +285,8 @@ pub fn build_pampas_clump(
 ) -> Mesh {
     let mut rng = Rng::from_seed(seed ^ 0x7061_6d70_6173_0000 ^ ((lod_index as u64 + 1) << 8));
     let mut mesh = Mesh::new();
-    let base_height = layer.height.clamp(1.0, 1.55);
+    let base_height = layer.height.clamp(0.95, 1.18);
+    let wind = Vec3::new(1.0, 0.0, 1.0).normalize_or_zero();
     let basal_blades = match lod_index {
         0 => 10,
         1 => 7,
@@ -310,7 +311,7 @@ pub fn build_pampas_clump(
                 phase,
                 variation,
                 0.0,
-                0.72,
+                0.18,
             );
         } else {
             append_blade_v3(
@@ -323,7 +324,7 @@ pub fn build_pampas_clump(
                 phase,
                 variation,
                 0.0,
-                0.72,
+                0.18,
             );
         }
     }
@@ -339,25 +340,21 @@ pub fn build_pampas_clump(
         let angle = (culm as f32 / lod_culms.max(1) as f32) * TAU + rng.range(-0.42, 0.42);
         let radius = rng.range(0.0, layer.width.max(0.05) * 1.8);
         let base = Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
-        let yaw = angle + rng.range(-0.35, 0.35);
-        let height = (base_height * rng.range(0.86, 1.04)).clamp(1.0, 1.55);
-        let curl = rng.range(0.34, 0.62);
+        let height = (base_height * rng.range(0.90, 1.04)).clamp(0.95, 1.22);
+        let bow = height * rng.range(0.28, 0.42);
         let phase = rng.range(0.0, TAU);
         let variation = rng.next_f32();
-        let stem_segments = if lod_index == 0 { 4 } else { 2 };
-        append_stem(
+        let stem_segments = if lod_index == 0 { 3 } else { 2 };
+        append_pampas_culm(
             &mut mesh,
             base,
-            yaw,
+            wind,
             height,
+            bow,
             0.012_f32.max(layer.width * 0.075),
-            curl,
+            stem_segments,
             phase,
             variation,
-            3,
-            stem_segments,
-            0.0,
-            0.62,
         );
         let plume_layers = if lod_index == 0 {
             layers
@@ -369,11 +366,10 @@ pub fn build_pampas_clump(
         append_pampas_plume(
             &mut mesh,
             base,
-            yaw,
+            wind,
             height,
-            curl,
+            bow,
             plume_layers,
-            if lod_index == 0 { 7 } else { 5 },
             phase,
             variation,
             &mut rng,
@@ -835,71 +831,199 @@ fn append_stem(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn append_pampas_culm(
+    mesh: &mut Mesh,
+    base: Vec3,
+    wind: Vec3,
+    height: f32,
+    bow: f32,
+    radius: f32,
+    segments: u32,
+    phase: f32,
+    variation: f32,
+) {
+    let sides = 3;
+    let forward = Vec3::new(wind.x, 0.0, wind.z).normalize_or_zero();
+    let right = Vec3::new(forward.z, 0.0, -forward.x);
+    let start = mesh.vertices.len() as u32;
+    for segment in 0..=segments.max(1) {
+        let t = segment as f32 / segments.max(1) as f32;
+        let center = pampas_arch_point(base, forward, height, bow, t);
+        let ring_radius = radius * (1.0 - t * 0.55).max(0.2);
+        let t_color = lerp(0.04, 0.34, t);
+        let stiffness = (1.0 - t).clamp(0.0, 1.0);
+        for side in 0..sides {
+            let angle = (side as f32 / sides as f32) * TAU;
+            let radial = (right * angle.cos() + forward * angle.sin()).normalize_or_zero();
+            push_vertex(
+                mesh,
+                center + radial * ring_radius,
+                radial,
+                Vec2::new(side as f32 / sides as f32, t),
+                phase,
+                height,
+                variation,
+                t_color,
+                stiffness,
+            );
+        }
+    }
+    for segment in 0..segments.max(1) {
+        for side in 0..sides {
+            let next = (side + 1) % sides;
+            let a = start + segment * sides + side;
+            let b = start + segment * sides + next;
+            let c = start + (segment + 1) * sides + next;
+            let d = start + (segment + 1) * sides + side;
+            mesh.indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+}
+
+fn pampas_arch_point(base: Vec3, wind: Vec3, height: f32, bow: f32, t: f32) -> Vec3 {
+    let t = t.clamp(0.0, 1.0);
+    let lift = height * (1.16 * t - 0.16 * t * t);
+    let reach = bow * t * t;
+    base + Vec3::Y * lift + wind * reach
+}
+
+#[allow(clippy::too_many_arguments)]
 fn append_pampas_plume(
     mesh: &mut Mesh,
     base: Vec3,
-    yaw: f32,
+    wind: Vec3,
     height: f32,
-    curl: f32,
+    bow: f32,
     layers: u32,
-    florets_per_layer: u32,
     phase: f32,
     variation: f32,
     rng: &mut Rng,
 ) {
-    let forward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-    let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
-    let plume_radius = 0.17 + height * 0.055;
+    let wind = Vec3::new(wind.x, 0.0, wind.z).normalize_or_zero();
+    let right = Vec3::new(wind.z, 0.0, -wind.x);
+    let plume_radius = 0.18 + height * 0.035;
     for layer in 0..layers {
         let layer_t = if layers <= 1 {
             1.0
         } else {
             layer as f32 / (layers - 1) as f32
         };
-        let t = lerp(0.70, 0.98, layer_t);
-        let center = curve_point(base, yaw, height, curl, t);
-        let tier_radius = plume_radius * (1.0 - layer_t * 0.62);
-        let count = florets_per_layer + layer * 2;
+        let anchor_t = lerp(0.70, 0.96, layer_t);
+        let center = pampas_arch_point(base, wind, height, bow, anchor_t);
+        let tier_radius = plume_radius * (1.0 - layer_t * 0.45);
+        let count = 3 + layer;
         for floret in 0..count {
             let angle = (floret as f32 / count.max(1) as f32) * TAU
                 + layer as f32 * 2.399_963_2
                 + rng.range(-0.18, 0.18);
-            let radial = (right * angle.cos() + forward * angle.sin()).normalize_or_zero();
-            let floret_base = center + radial * tier_radius * 0.22;
-            let floret_yaw = angle + yaw;
-            let floret_len = tier_radius * rng.range(0.72, 1.22);
-            let floret_width = rng.range(0.012, 0.028) * (1.0 - layer_t * 0.35);
-            let floret_curl = rng.range(0.36, 0.74);
+            let radial = (right * angle.cos() + wind * angle.sin()).normalize_or_zero();
+            let floret_base = center + radial * tier_radius * 0.12;
+            let floret_dir = (radial * 0.70 + wind * (0.55 + 0.30 * layer_t)).normalize_or_zero();
+            let floret_len = tier_radius * rng.range(1.15, 1.75) * (1.0 - layer_t * 0.25);
+            let floret_width = rng.range(0.030, 0.052) * (1.0 - layer_t * 0.45);
             let floret_variation = (variation + rng.range(-0.12, 0.12)).clamp(0.0, 1.0);
-            append_blade_v3(
+            append_plume_ribbon(
                 mesh,
                 floret_base,
-                floret_yaw,
+                floret_dir,
                 floret_len,
                 floret_width,
-                floret_curl,
+                rng.range(0.25, 0.55),
+                rng.range(0.55, 0.95),
                 phase,
                 floret_variation,
-                0.72 + layer_t * 0.12,
-                0.96,
+                0.82 + layer_t * 0.06,
+                1.0,
             );
-            if floret % 3 == 0 {
-                let awn_base = center + radial * tier_radius * 0.34;
-                append_blade_v3(
-                    mesh,
-                    awn_base,
-                    floret_yaw + rng.range(-0.2, 0.2),
-                    floret_len * rng.range(1.15, 1.5),
-                    0.0035,
-                    floret_curl * 0.72,
-                    phase,
-                    floret_variation,
-                    0.88,
-                    1.0,
-                );
-            }
         }
     }
+}
+
+fn plume_ribbon_point(
+    root: Vec3,
+    forward: Vec3,
+    length: f32,
+    rise: f32,
+    droop: f32,
+    t: f32,
+) -> Vec3 {
+    let reach = length * (0.72 * t + 0.28 * t * t);
+    let lift = length * (rise * t - droop * t * t);
+    root + forward * reach + Vec3::Y * lift
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_plume_ribbon(
+    mesh: &mut Mesh,
+    root: Vec3,
+    direction: Vec3,
+    length: f32,
+    width: f32,
+    rise: f32,
+    droop: f32,
+    phase: f32,
+    variation: f32,
+    color_t0: f32,
+    color_t1: f32,
+) {
+    let forward = Vec3::new(direction.x, 0.0, direction.z).normalize_or_zero();
+    let right = Vec3::new(forward.z, 0.0, -forward.x);
+    let start = mesh.vertices.len() as u32;
+    let rows = 3u32;
+    for row in 0..rows {
+        let t = row as f32 / rows as f32;
+        let center = plume_ribbon_point(root, forward, length, rise, droop, t);
+        let width_t = width * (1.0 - t).powf(0.8);
+        let face = (Vec3::Y * 0.80 - forward * 0.32).normalize_or_zero();
+        let left_n = (face - right * 0.32 + Vec3::Y * 0.10).normalize_or_zero();
+        let right_n = (face + right * 0.32 + Vec3::Y * 0.10).normalize_or_zero();
+        let t_color = lerp(color_t0, color_t1, t);
+        let stiffness = (1.0 - t).clamp(0.0, 1.0) * 0.35;
+        push_vertex(
+            mesh,
+            center - right * width_t * 0.5,
+            left_n,
+            Vec2::new(0.0, t),
+            phase,
+            length,
+            variation,
+            t_color,
+            stiffness,
+        );
+        push_vertex(
+            mesh,
+            center + right * width_t * 0.5,
+            right_n,
+            Vec2::new(1.0, t),
+            phase,
+            length,
+            variation,
+            t_color,
+            stiffness,
+        );
+    }
+    let tip = plume_ribbon_point(root, forward, length, rise, droop, 1.0);
+    let tip_n = (Vec3::Y * 0.86 - forward * 0.24).normalize_or_zero();
+    push_vertex(
+        mesh,
+        tip,
+        tip_n,
+        Vec2::new(0.5, 1.0),
+        phase,
+        length,
+        variation,
+        color_t1,
+        0.0,
+    );
+    for row in 0..rows - 1 {
+        let a = start + row * 2;
+        let b = a + 2;
+        mesh.indices
+            .extend_from_slice(&[a, a + 1, b + 1, a, b + 1, b]);
+    }
+    let last = start + (rows - 1) * 2;
+    let tip_i = start + rows * 2;
+    mesh.indices.extend_from_slice(&[last, last + 1, tip_i]);
 }
 
 #[allow(clippy::too_many_arguments)]

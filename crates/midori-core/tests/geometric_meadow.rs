@@ -185,17 +185,24 @@ fn pampas_has_lush_plumes_and_wildflowers_have_3d_heads() {
         lod0.triangle_count() > 200,
         "pampas must carry real plume geometry"
     );
-    let plume_vertices = lod0.vertices.iter().filter(|v| v.color.z > 0.7).count();
+    let plume_vertices: Vec<_> = lod0.vertices.iter().filter(|v| v.color.z > 0.7).collect();
     assert!(
-        plume_vertices > 120,
-        "pampas must not be bare sticks: only {plume_vertices} plume vertices"
+        plume_vertices.len() > 120,
+        "pampas must not be bare sticks: only {} plume vertices",
+        plume_vertices.len()
+    );
+    assert!(
+        plume_vertices
+            .iter()
+            .all(|v| (0.82..=1.0).contains(&v.color.z)),
+        "silky plume fronds must use the upper COLOR_0.b palette"
     );
     let max_y = lod0
         .vertices
         .iter()
         .map(|v| v.position.y)
         .fold(f32::MIN, f32::max);
-    assert!((1.0..=1.56).contains(&max_y), "pampas height {max_y}");
+    assert!((0.95..=1.28).contains(&max_y), "pampas height {max_y}");
 
     let flower_layer = midori_core::GroundcoverLayer {
         kind: midori_core::GroundcoverKind::Flower,
@@ -456,4 +463,41 @@ fn existing_presets_remain_opt_out_and_hero_presets_are_geometric() {
             .iter()
             .any(|species| species.preset.contains("got_windswept_oak"))
     }));
+}
+
+#[test]
+fn hero_meadow_palette_and_pampas_drifts_match_art_direction() {
+    let root = repo_root();
+    let meadow =
+        NaturePatch::from_file(&root.join("presets/nature/got_windswept_meadow.toml")).unwrap();
+    let sward = meadow
+        .groundcover
+        .layers
+        .iter()
+        .find(|layer| layer.name == "wind_swept_sward")
+        .unwrap();
+    assert!((0.35..=0.55).contains(&sward.height));
+    assert_eq!(sward.color_base, "#2f4b1a");
+    assert_eq!(sward.color_tip, "#b4c85a");
+
+    let pampas = meadow
+        .groundcover
+        .layers
+        .iter()
+        .find(|layer| layer.name == "susuki_pampas_drifts")
+        .unwrap();
+    assert!((0.95..=1.28).contains(&pampas.height));
+    assert!((0.30..=0.40).contains(&pampas.coverage));
+    assert_eq!(pampas.color_base, "#3c5420");
+    assert_eq!(pampas.color_tip, "#fff8e6");
+
+    let stand =
+        NatureStand::from_file(&root.join("presets/stands/got_tsushima_meadow.toml")).unwrap();
+    let stand_pampas = stand
+        .meadow_strata
+        .iter()
+        .find(|stratum| stratum.layer.name == "stand_susuki_drifts")
+        .unwrap();
+    assert!((0.30..=0.40).contains(&stand_pampas.layer.coverage));
+    assert!((0.30..=0.40).contains(&stand_pampas.cover));
 }
