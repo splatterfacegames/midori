@@ -297,21 +297,26 @@ fn push_needle_spray(
 ) {
     let outline = vec![
         Vec2::new(0.0, -0.5),
-        Vec2::new(0.44, 0.18),
+        Vec2::new(0.22, -0.16),
         Vec2::new(0.0, 0.5),
-        Vec2::new(-0.44, 0.18),
+        Vec2::new(-0.22, -0.16),
     ];
-    let pairs = 5;
+    let pairs = 11;
     for pair in 0..pairs {
-        let along = 0.08 + 0.84 * pair as f32 / (pairs - 1) as f32;
+        let along = 0.04 + 0.92 * pair as f32 / (pairs - 1) as f32;
         for side in [-1.0_f32, 1.0] {
-            let base = frame.point(Vec3::new(0.0, length * along * 0.38, 0.0));
-            let dir = (frame.y * 0.42
-                + frame.x * (side * (0.82 - along * 0.18))
-                + frame.z * rng.range(-0.20, 0.20))
-            .normalize_or_zero();
-            let needle_len = length * rng.range(0.26, 0.42) * (1.0 - along * 0.28);
-            let needle_frame = leaf_frame(base, dir, side * rng.range(-0.30, 0.30));
+            let base = frame.point(Vec3::new(0.0, length * along * 0.72, 0.0));
+            let azimuth = pair as f32 * 2.399_963_2
+                + if side < 0.0 {
+                    0.0
+                } else {
+                    std::f32::consts::PI
+                };
+            let radial = frame.x * azimuth.cos() + frame.z * azimuth.sin();
+            let dir = (frame.y * (0.34 - along * 0.12) + radial * (0.94 - along * 0.10))
+                .normalize_or_zero();
+            let needle_len = length * rng.range(0.24, 0.38) * (1.0 - along * 0.22);
+            let needle_frame = leaf_frame(base, dir, side * rng.range(-0.42, 0.42));
             let mut needle_material = material;
             needle_material.front = material.front.lerp(
                 material.tip,
@@ -322,7 +327,7 @@ fn push_needle_spray(
                 &outline,
                 needle_frame,
                 needle_len,
-                needle_len * 0.24,
+                needle_len * 0.30,
                 needle_material,
             );
         }
@@ -350,16 +355,16 @@ fn push_cedar_frond(
         Vec2::new(-0.34, 0.28),
         Vec2::new(-0.50, -0.18),
     ];
-    for pair in 1..=7 {
-        let along = pair as f32 / 8.0;
+    for pair in 1..=10 {
+        let along = pair as f32 / 11.0;
         for side in [-1.0_f32, 1.0] {
             let base = frame.point(Vec3::new(0.0, length * along, 0.0));
-            let dir = (frame.y * (0.46 - along * 0.12)
-                + frame.x * (side * (0.86 - along * 0.16))
-                + frame.z * rng.range(-0.12, 0.12))
+            let dir = (frame.y * (0.52 - along * 0.14)
+                + frame.x * (side * (0.84 - along * 0.10))
+                + frame.z * rng.range(-0.18, 0.18))
             .normalize_or_zero();
-            let scale_len = length * rng.range(0.21, 0.29) * (1.0 - along * 0.32);
-            let scale_frame = leaf_frame(base, dir, side * rng.range(-0.24, 0.24));
+            let scale_len = length * rng.range(0.25, 0.35) * (1.0 - along * 0.20);
+            let scale_frame = leaf_frame(base, dir, side * rng.range(-0.30, 0.30));
             let mut scale_material = material;
             scale_material.front = material
                 .front
@@ -369,7 +374,7 @@ fn push_cedar_frond(
                 &scale_outline,
                 scale_frame,
                 scale_len,
-                scale_len * 0.76,
+                scale_len * 0.94,
                 scale_material,
             );
         }

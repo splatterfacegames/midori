@@ -115,12 +115,12 @@ fn pnw_bough_atlases_have_alpha_and_plus_z_normals() {
         (
             "pnw_douglas_fir",
             midori_core::LeafShape::Needle,
-            [0.12, 0.26, 0.14],
+            [0.16, 0.34, 0.16],
         ),
         (
             "pnw_western_red_cedar",
             midori_core::LeafShape::CedarFrond,
-            [0.17, 0.34, 0.16],
+            [0.19, 0.38, 0.17],
         ),
         (
             "pnw_bigleaf_maple",
@@ -224,6 +224,37 @@ fn pnw_geometric_forms_are_zero_alpha_and_reduce_lods() {
         export_mesh(lod0, &glb, &ExportConfig::default()).unwrap();
         let (_, _, has_alpha) = inspect_glb_summary(&glb).unwrap();
         assert!(!has_alpha, "{form:?}: alpha material found");
+    }
+}
+
+#[test]
+fn pnw_moss_hummock_mound_winding_matches_outward_normals() {
+    let layer = test_layer(GroundcoverKind::Moss, 0.20, 0.44);
+    let config = midori_core::GeometricMeadowConfig {
+        form: MeadowForm::MossHummock,
+        ..Default::default()
+    };
+    let mesh = midori_core::geometric_meadow::build_moss_hummock(&layer, &config, 9876, 0);
+    let mound_triangles = 12 + 3 * 12 * 2;
+
+    for triangle in mesh.indices[..mound_triangles * 3].as_chunks::<3>().0 {
+        let a = mesh.vertices[triangle[0] as usize];
+        let b = mesh.vertices[triangle[1] as usize];
+        let c = mesh.vertices[triangle[2] as usize];
+        let geometric_normal = (b.position - a.position)
+            .cross(c.position - a.position)
+            .normalize_or_zero();
+        assert!(
+            geometric_normal.y > 0.0,
+            "moss mound triangle faces downward: {geometric_normal:?}"
+        );
+        for vertex in [a, b, c] {
+            assert!(
+                geometric_normal.dot(vertex.normal) > 0.0,
+                "moss mound winding opposes vertex normal: geometric={geometric_normal:?}, vertex={:?}",
+                vertex.normal
+            );
+        }
     }
 }
 

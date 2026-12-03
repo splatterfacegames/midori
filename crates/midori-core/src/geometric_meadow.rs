@@ -26,7 +26,7 @@ pub const GRASS_LOD1_VERTICES_PER_BLADE: usize = 3;
 /// Default radiating fronds in a western sword-fern rosette.
 pub const SWORD_FERN_DEFAULT_FRONDS: u32 = 14;
 /// Default broadleaf sprays on a salal shrublet.
-pub const SALAL_DEFAULT_LEAVES: u32 = 18;
+pub const SALAL_DEFAULT_LEAVES: u32 = 24;
 /// Default wood-sorrel accents on a moss hummock.
 pub const MOSS_HUMMOCK_DEFAULT_OXALIS: u32 = 5;
 
@@ -813,8 +813,8 @@ pub fn build_salal(
     lod_index: u32,
 ) -> Mesh {
     let stem_count = match lod_index {
-        0 => 5,
-        1 => 3,
+        0 => 7,
+        1 => 4,
         _ => 2,
     };
     let total_leaves = config
@@ -822,14 +822,14 @@ pub fn build_salal(
         .unwrap_or(SALAL_DEFAULT_LEAVES)
         .clamp(4, 48);
     let leaf_total = match lod_index {
-        0 => total_leaves,
-        1 => total_leaves.div_ceil(2).max(3),
+        0 => total_leaves.min(23),
+        1 => total_leaves.div_ceil(3).clamp(3, 8),
         _ => 2,
     };
-    let stem_segments = match lod_index {
-        0 => 3,
-        1 => 2,
-        _ => 1,
+    let (stem_sides, stem_segments) = match lod_index {
+        0 => (4, 3),
+        1 => (4, 2),
+        _ => (3, 1),
     };
     let mut rng = Rng::from_seed(seed ^ 0x7361_6c61_6c00_0000 ^ ((lod_index as u64 + 1) << 8));
     let mut mesh = Mesh::new();
@@ -837,11 +837,11 @@ pub fn build_salal(
     let mut stems = Vec::new();
     for stem_index in 0..stem_count {
         let angle = (stem_index as f32 / stem_count as f32) * TAU + rng.range(-0.40, 0.40);
-        let radius = rng.range(0.0, 0.045);
-        let base = Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
+        let radius = rng.range(0.03, 0.11);
+        let base = Vec3::new(angle.sin() * radius, 0.0, angle.cos() * radius);
         let yaw = angle + rng.range(-0.55, 0.55);
-        let height = (base_height * rng.range(0.72, 1.0)).clamp(0.28, 0.75);
-        let curl = rng.range(0.16, 0.42);
+        let height = (base_height * rng.range(0.68, 1.03)).clamp(0.38, 0.60);
+        let curl = rng.range(0.55, 0.95);
         let phase = rng.range(0.0, TAU);
         let variation = rng.next_f32();
         append_stem(
@@ -849,11 +849,11 @@ pub fn build_salal(
             base,
             yaw,
             height,
-            0.009,
+            0.010,
             curl,
             phase,
             variation,
-            5,
+            stem_sides,
             stem_segments,
             0.02,
             0.28,
@@ -863,13 +863,14 @@ pub fn build_salal(
     for leaf in 0..leaf_total {
         let (base, yaw, height, curl, phase, variation) =
             stems[(leaf as usize * stems.len()) / leaf_total.max(1) as usize % stems.len()];
-        let t = 0.22 + 0.68 * ((leaf % 4) as f32 / 3.0).clamp(0.0, 1.0);
+        let t = 0.30 + 0.66 * (leaf as f32 * 0.618_034).fract();
         let node = curve_point(base, yaw, height, curl, t);
-        let radial_angle = yaw + (leaf as f32 * 2.399_963_2) + rng.range(-0.35, 0.35);
+        let side = if leaf % 2 == 0 { -1.0 } else { 1.0 };
+        let radial_angle = yaw + side * rng.range(0.45, 1.25);
         let radial = Vec3::new(radial_angle.sin(), 0.0, radial_angle.cos());
-        let dir = (radial * 0.82 + Vec3::Y * 0.52).normalize_or_zero();
-        let leaf_len = (height * rng.range(0.20, 0.30)).clamp(0.075, 0.20);
-        let leaf_width = leaf_len * rng.range(0.60, 0.80);
+        let dir = (radial * 0.72 + Vec3::Y * rng.range(0.56, 0.82)).normalize_or_zero();
+        let leaf_len = (height * rng.range(0.20, 0.30)).clamp(0.075, 0.19);
+        let leaf_width = leaf_len * rng.range(0.72, 0.95);
         let new_growth = leaf % 5 == 4;
         append_cupped_leaf(
             &mut mesh,
@@ -884,7 +885,7 @@ pub fn build_salal(
         );
     }
     let berry_count = match lod_index {
-        0 => 3,
+        0 => 2,
         1 => 1,
         _ => 0,
     };
@@ -1055,7 +1056,7 @@ pub fn build_moss_hummock(
         0.0,
         height,
         0.0,
-        0.62,
+        0.78,
         1.0,
     );
     for ring in 1..=rings {
@@ -1074,7 +1075,7 @@ pub fn build_moss_hummock(
                 0.0,
                 height,
                 f,
-                lerp(0.12, 0.62, 1.0 - f),
+                lerp(0.28, 0.78, 1.0 - f),
                 (1.0 - f).clamp(0.0, 1.0),
             );
         }
@@ -1083,8 +1084,8 @@ pub fn build_moss_hummock(
         let next = (segment + 1) % segments;
         mesh.indices.extend_from_slice(&[
             center_index,
-            center_index + 1 + segment,
             center_index + 1 + next,
+            center_index + 1 + segment,
         ]);
     }
     for ring in 0..rings - 1 {
@@ -1094,11 +1095,11 @@ pub fn build_moss_hummock(
             let next = (segment + 1) % segments;
             mesh.indices.extend_from_slice(&[
                 inner + segment,
+                outer + next,
                 outer + segment,
-                outer + next,
                 inner + segment,
-                outer + next,
                 inner + next,
+                outer + next,
             ]);
         }
     }

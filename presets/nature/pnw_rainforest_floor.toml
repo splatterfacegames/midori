@@ -38,8 +38,8 @@ patch_scale = 0.10
 patch_softness = 0.32
 height = 0.74
 width = 0.11
-color_base = "#102d16"
-color_tip = "#3f8f35"
+color_base = "#0f2710"
+color_tip = "#377822"
 
 [groundcover.layers.geometry]
 form = "sword_fern"
@@ -60,12 +60,12 @@ patch_scale = 0.13
 patch_softness = 0.30
 height = 0.58
 width = 0.09
-color_base = "#183418"
-color_tip = "#4d8a32"
+color_base = "#142c13"
+color_tip = "#3d7a26"
 
 [groundcover.layers.geometry]
 form = "salal"
-leaf_count = 18
+leaf_count = 24
 
 [groundcover.layers.niche]
 light = [0.0, 0.72]

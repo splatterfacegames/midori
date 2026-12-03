@@ -65,8 +65,8 @@ up_influence = 0.36
 
 [canopy]
 normals = "canopy"
-normal_blend = 0.88
-up_bias = 0.30
+normal_blend = 0.70
+up_bias = 0.50
 clump_weight = 0.82
 clump_level = 1
 crown_fill = 860
@@ -75,9 +75,9 @@ single_sided = false
 vertex_color = "tint_ao"
 tint_variation = 0.22
 hue_variation = 0.18
-ao_strength = 0.56
+ao_strength = 0.38
 sky_visibility = true
-sky_visibility_strength = 1.05
+sky_visibility_strength = 0.65
 roughness = 0.68
 
 [textures]
@@ -87,7 +87,7 @@ resolution = 1024
 bark_style = "furrowed"
 leaf_shape = "bigleaf_maple"
 leaf_card = "cluster"
-bark_color = [0.28, 0.25, 0.21]
+bark_color = [0.18, 0.17, 0.13]
 leaf_color = [0.24, 0.44, 0.12]
 leaf_underside_color = [0.38, 0.56, 0.16]
 bough_baker = true

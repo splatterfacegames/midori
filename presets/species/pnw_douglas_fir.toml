@@ -32,7 +32,7 @@ buttress = 1.25
 
 [crown]
 shape = "columnar"
-offset = 0.48
+offset = 0.45
 density = 1.0
 width_ratio = 1.10
 
@@ -48,17 +48,17 @@ rotation = 72.0
 gravity = -0.035
 curve = 4.0
 curve_variance = 3.0
-segments = 5
+segments = 3
 tip_upturn = 3.0
 whorl_spacing_variance = 0.16
 
 [branches.level2]
-count = 2
-length = 2.25
+count = 7
+length = 1.75
 length_variance = 0.24
 radius_ratio = 0.48
 taper = 0.70
-angle = 58.0
+angle = 54.0
 angle_variance = 10.0
 rotation = 90.0
 gravity = -0.025
@@ -68,8 +68,8 @@ segments = 2
 tip_upturn = 2.0
 
 [branches.level3]
-count = 1
-length = 1.05
+count = 2
+length = 0.80
 length_variance = 0.22
 radius_ratio = 0.50
 taper = 0.68
@@ -82,19 +82,19 @@ curve_variance = 2.0
 segments = 2
 
 [leaves]
-count = 3000
-min_level = 2
-size = 0.88
+count = 3600
+min_level = 1
+size = 1.12
 size_variance = 0.24
 distribution = "both"
 geometry = "domed_bough"
 shape = "needle"
-up_influence = 0.30
+up_influence = 0.56
 
 [canopy]
 normals = "canopy"
-normal_blend = 0.84
-up_bias = 0.30
+normal_blend = 0.70
+up_bias = 0.52
 clump_weight = 0.72
 clump_level = 1
 crown_fill = 620
@@ -103,9 +103,9 @@ single_sided = false
 vertex_color = "tint_ao"
 tint_variation = 0.18
 hue_variation = 0.12
-ao_strength = 0.55
+ao_strength = 0.38
 sky_visibility = true
-sky_visibility_strength = 1.15
+sky_visibility_strength = 0.65
 roughness = 0.74
 
 [textures]
@@ -115,9 +115,9 @@ resolution = 1024
 bark_style = "furrowed"
 leaf_shape = "needle"
 leaf_card = "cluster"
-bark_color = [0.27, 0.24, 0.21]
-leaf_color = [0.07, 0.19, 0.09]
-leaf_underside_color = [0.12, 0.26, 0.14]
+bark_color = [0.17, 0.15, 0.13]
+leaf_color = [0.12, 0.28, 0.13]
+leaf_underside_color = [0.16, 0.34, 0.16]
 bough_baker = true
 bough_resolution = 1024
 bough_leaf_count = 40
@@ -141,7 +141,7 @@ max_triangles = 44000
 branch_levels = 3
 leaf_geometry = "domed_bough"
 leaf_reduction = 1.0
-ring_resolution = [20, 12, 7, 4]
+ring_resolution = [12, 6, 3, 3]
 screen_height = 0.5
 crown_impostor = false
 
