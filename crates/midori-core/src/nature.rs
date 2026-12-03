@@ -2461,6 +2461,12 @@ impl NaturePatch {
                     upper_bark_albedo: None,
                     upper_bark_normal: None,
                     organ_albedo: None,
+                    leaf_albedo: None,
+                    leaf_back_albedo: None,
+                    leaf_normal: None,
+                    leaf_roughness_transmission: None,
+                    bark_coating: None,
+                    leaf_transmission: 0.0,
                 });
                 cfg
             } else {

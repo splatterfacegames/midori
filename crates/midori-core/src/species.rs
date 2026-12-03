@@ -1313,6 +1313,8 @@ pub enum LeafGeometry {
     /// Single quad centred on the leaf and facing out of its clump/crown —
     /// a "sphere of cards" canopy that reads from above and at a distance
     CanopyCard,
+    /// Gently cupped 4–8 triangle arched bough cluster with bent sub-lobe normals
+    DomedBough,
     /// No leaves rendered
     None,
 }
@@ -1522,6 +1524,16 @@ pub struct CanopyParams {
     /// limbs from wearing full-size cards, so cones stay conical.
     #[serde(default)]
     pub card_scale_by_clump: f32,
+    /// Bake a deterministic 32³ canopy sky-visibility volume into leaf
+    /// `COLOR_0.a` and glTF `extras.midori.sky_visibility`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sky_visibility: bool,
+    /// Optical-depth multiplier for the baked sky-visibility volume.
+    #[serde(
+        default = "default_sky_visibility_strength",
+        skip_serializing_if = "is_default_sky_visibility_strength"
+    )]
+    pub sky_visibility_strength: f32,
     /// Foliage material roughness written on export (unset = exporter default)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roughness: Option<f32>,
@@ -1554,6 +1566,12 @@ fn default_canopy_hue_variation() -> f32 {
 fn default_canopy_ao_strength() -> f32 {
     0.5
 }
+fn default_sky_visibility_strength() -> f32 {
+    1.0
+}
+fn is_default_sky_visibility_strength(v: &f32) -> bool {
+    *v == default_sky_visibility_strength()
+}
 fn default_true() -> bool {
     true
 }
@@ -1580,6 +1598,8 @@ impl Default for CanopyParams {
             lod_scale_compensation: true,
             billboard_lod_compensation: false,
             card_scale_by_clump: 0.0,
+            sky_visibility: false,
+            sky_visibility_strength: default_sky_visibility_strength(),
             roughness: None,
         }
     }
@@ -1732,6 +1752,30 @@ pub struct TextureParams {
     /// Optional colour (sRGB 0-1) for held dead leaves in the crown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_dead_color: Option<[f32; 3]>,
+    /// Opt-in 3D bough/sprig ortho-baker (mini woody twig + curved leaves).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bough_baker: bool,
+    /// Square resolution of baked bough atlases (16..=2048, default 1024).
+    #[serde(
+        default = "default_bough_resolution",
+        skip_serializing_if = "is_default_bough_resolution"
+    )]
+    pub bough_resolution: u32,
+    /// Number of curved 3D leaves on the baked bough/sprig (15..=32).
+    #[serde(
+        default = "default_bough_leaf_count",
+        skip_serializing_if = "is_default_bough_leaf_count"
+    )]
+    pub bough_leaf_count: u32,
+    /// Optional deterministic seed for the bough baker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bough_seed: Option<u64>,
+    /// Opt-in layered bark weathering mask (R=moss, G=lichen, B=base dirt).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bark_coating: bool,
+    /// Diffuse transmission factor for baked bough foliage (0 = disabled).
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub leaf_transmission: f32,
 }
 
 fn default_bark_transition_height() -> f32 {
@@ -1745,6 +1789,18 @@ fn default_bark_transition_span() -> f32 {
 }
 fn is_default_bark_transition_span(v: &f32) -> bool {
     *v == default_bark_transition_span()
+}
+fn default_bough_resolution() -> u32 {
+    1024
+}
+fn is_default_bough_resolution(v: &u32) -> bool {
+    *v == default_bough_resolution()
+}
+fn default_bough_leaf_count() -> u32 {
+    24
+}
+fn is_default_bough_leaf_count(v: &u32) -> bool {
+    *v == default_bough_leaf_count()
 }
 
 /// LOD preset enumeration.
@@ -1955,6 +2011,12 @@ impl Default for TextureParams {
             leaf_new_growth_fraction: 0.0,
             leaf_dead_fraction: 0.0,
             leaf_dead_color: None,
+            bough_baker: false,
+            bough_resolution: default_bough_resolution(),
+            bough_leaf_count: default_bough_leaf_count(),
+            bough_seed: None,
+            bark_coating: false,
+            leaf_transmission: 0.0,
         }
     }
 }
@@ -2277,11 +2339,32 @@ impl Species {
             "out of supported range",
             self.leaves.min_level <= crate::constants::MAX_BRANCH_LEVELS,
         );
+        check(
+            "canopy.sky_visibility_strength",
+            "must be in 0..=4",
+            finite(self.canopy.sky_visibility_strength)
+                && (0.0..=4.0).contains(&self.canopy.sky_visibility_strength),
+        );
 
         check(
             "textures.resolution",
             "must be in 1..=8192",
             (1..=8192).contains(&self.textures.resolution),
+        );
+        check(
+            "textures.bough_resolution",
+            "must be in 16..=2048",
+            (16..=2048).contains(&self.textures.bough_resolution),
+        );
+        check(
+            "textures.bough_leaf_count",
+            "must be in 15..=32",
+            (15..=32).contains(&self.textures.bough_leaf_count),
+        );
+        check(
+            "textures.leaf_transmission",
+            "must be in 0..=1",
+            unit(self.textures.leaf_transmission),
         );
         for (field, color) in [
             ("textures.bark_color", self.textures.bark_color),

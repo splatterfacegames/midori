@@ -30,6 +30,7 @@
 pub mod bark_layers;
 pub mod bistro_cards;
 pub mod botanical_cards;
+pub mod bough_baker;
 pub mod constants;
 pub mod error;
 pub mod export;
@@ -47,6 +48,7 @@ pub mod organs;
 pub mod ornamental;
 pub mod rng;
 pub mod rosette;
+pub mod sky_visibility;
 pub mod space_colonization;
 pub mod species;
 pub mod stand;
@@ -54,6 +56,9 @@ pub mod stand_gen;
 pub mod textures;
 pub mod tree;
 
+pub use bough_baker::{
+    BoughAtlas, BoughBakeConfig, bake_bough_atlas, bake_bough_atlas_with_config,
+};
 pub use constants::*;
 pub use error::Error;
 pub use export::{
@@ -86,11 +91,14 @@ pub use nature::{
 pub use opaque_foliage::FoliageRenderMode;
 pub use organs::{Organ, OrganKind};
 pub use rng::Rng;
+pub use sky_visibility::{
+    SKY_VISIBILITY_SIDE, SkyVisibilityVolume, bake_sky_visibility, bake_vertex_sky_visibility,
+};
 pub use space_colonization::generate_space_colonization;
 pub use species::{
     BarkStyle, ControlGroup, ControlSpec, CrownWindow, FloralHabit, FloralParams, GeneratorConfig,
-    GeneratorFamily, GrowthParams, LeafCardLayout, LeafShape, MaterialPlaceholders, TextureParams,
-    TopiaryParams, TopiaryShape, VineParams,
+    GeneratorFamily, GrowthParams, LeafCardLayout, LeafGeometry, LeafShape, MaterialPlaceholders,
+    TextureParams, TopiaryParams, TopiaryShape, VineParams,
 };
 pub use species::{
     BladeCard, InflorescenceKind, InflorescenceParams, OrganOrientation, OrganPlacement,

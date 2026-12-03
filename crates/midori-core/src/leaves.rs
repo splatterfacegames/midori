@@ -492,6 +492,7 @@ pub fn generate_leaf_mesh(leaves: &[Leaf], config: &LeafConfig, tree: &Tree) -> 
             LeafGeometry::CrossBillboard => generate_cross_billboards(leaves, config, tree),
             LeafGeometry::Billboard => generate_billboards(leaves, config, tree),
             LeafGeometry::CanopyCard => generate_canopy_cards(leaves, config, tree, &canopy),
+            LeafGeometry::DomedBough => generate_domed_boughs(leaves, config, tree, &canopy),
             LeafGeometry::None => Mesh::new(),
         };
         let per_leaf = match config.geometry {
@@ -511,6 +512,7 @@ pub fn generate_leaf_mesh(leaves: &[Leaf], config: &LeafConfig, tree: &Tree) -> 
                 }
             }
             LeafGeometry::CanopyCard => 4,
+            LeafGeometry::DomedBough => 7,
             LeafGeometry::None => 0,
         };
         (mesh, per_leaf)
@@ -874,6 +876,83 @@ fn generate_canopy_cards(
         if !config.canopy.single_sided {
             mesh.indices
                 .extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
+        }
+    }
+    if !mesh.indices.is_empty() {
+        mesh.submeshes.push(Submesh {
+            index_start: 0,
+            index_count: mesh.indices.len() as u32,
+            material: MaterialType::Leaves,
+        });
+    }
+    mesh
+}
+
+/// Generate gently cupped six-triangle bough clusters. Each leaf instance
+/// becomes one arched sub-canopy puff with bent sub-lobe normals.
+fn generate_domed_boughs(
+    leaves: &[Leaf],
+    config: &LeafConfig,
+    tree: &Tree,
+    canopy: &CanopyContext,
+) -> Mesh {
+    let mut mesh = Mesh::new();
+    for (i, leaf) in leaves.iter().enumerate() {
+        let mut rng = Rng::from_seed(tree.seed ^ (i as u64).wrapping_mul(0xD0AE_D1B0_4C39_2A77));
+        let out = canopy.outward(i, leaf.position);
+        let leaf_normal = leaf.rotation * Vec3::Z;
+        let normal = (leaf_normal * 0.35 + out * 0.65)
+            .try_normalize()
+            .unwrap_or(Vec3::Y);
+        let (tangent, bitangent) = create_basis(normal);
+        let phase = rng.range(0.0, TAU);
+        let size = leaf.scale * rng.range(1.55, 1.95);
+        let center = leaf.position + normal * (size * 0.035);
+        let uv_rotation = rng.range(-0.35, 0.35);
+        let (uv_s, uv_c) = uv_rotation.sin_cos();
+        let uv_scale = rng.range(0.92, 1.08);
+        let uv_offset = Vec2::new(rng.range(-0.04, 0.04), rng.range(-0.04, 0.04));
+        let base = mesh.vertices.len() as u32;
+        for ring in 0..7u32 {
+            let (local, radial, dome, raw_uv) = if ring == 0 {
+                (Vec3::ZERO, Vec3::ZERO, 0.035, Vec2::new(0.5, 0.5))
+            } else {
+                let angle = phase + (ring - 1) as f32 / 6.0 * TAU;
+                let lobe = 0.86 + 0.18 * (angle * 3.0 + phase).sin();
+                let radius = size * 0.5 * lobe;
+                let radial_dir = tangent * angle.cos() + bitangent * angle.sin();
+                (
+                    radial_dir * radius,
+                    radial_dir,
+                    0.11 + 0.025 * (angle * 2.0 - phase).cos(),
+                    Vec2::new(
+                        0.5 + angle.cos() * 0.46 * lobe,
+                        0.5 - angle.sin() * 0.46 * lobe,
+                    ),
+                )
+            };
+            let pos = center + local + normal * (dome * size);
+            let bent = if ring == 0 {
+                (normal + Vec3::Y * 0.20).normalize_or_zero()
+            } else {
+                (normal * 0.72 + radial * 0.42 + Vec3::Y * 0.16).normalize_or_zero()
+            };
+            let centered = raw_uv - Vec2::splat(0.5);
+            let uv = Vec2::new(
+                centered.x * uv_c - centered.y * uv_s,
+                centered.x * uv_s + centered.y * uv_c,
+            ) * uv_scale
+                + Vec2::splat(0.5)
+                + uv_offset;
+            let mut vertex = Vertex::new(pos, bent, uv);
+            if config.pivot_painter {
+                encode_leaf_pivot_painter(&mut vertex, leaf, tree);
+            }
+            mesh.vertices.push(vertex);
+        }
+        for side in 0..6u32 {
+            mesh.indices
+                .extend_from_slice(&[base, base + 1 + side, base + 1 + (side + 1) % 6]);
         }
     }
     if !mesh.indices.is_empty() {
@@ -1523,7 +1602,7 @@ pub(crate) fn encode_leaf_pivot_painter(vertex: &mut Vertex, leaf: &Leaf, tree: 
 ///
 /// Creates a polygon outline for a leaf shape by marching around the
 /// SDF boundary at regular angular intervals.
-fn generate_leaf_outline(shape: LeafShape, resolution: u32) -> Vec<Vec2> {
+pub(crate) fn generate_leaf_outline(shape: LeafShape, resolution: u32) -> Vec<Vec2> {
     let mut outline = Vec::with_capacity(resolution as usize);
 
     for i in 0..resolution {

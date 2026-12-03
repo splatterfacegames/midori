@@ -1,0 +1,648 @@
+//! Deterministic 3D bough/sprig ortho-baker.
+//!
+//! A small woody shoot carrying curved, tilted, overlapping 3D leaves is
+//! software-rasterized from front and back orthographic cameras into the
+//! synchronized material maps used by hero foliage.
+
+use crate::leaves::generate_leaf_outline;
+use crate::math::create_basis;
+use crate::rng::Rng;
+use crate::species::{LeafShape, Species};
+use crate::textures::{RgbaTexture, species_texture_seed};
+use glam::{Vec2, Vec3};
+
+/// Synchronized material maps produced by the 3D bough baker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoughAtlas {
+    pub leaf_albedo: RgbaTexture,
+    pub leaf_back_albedo: RgbaTexture,
+    pub leaf_normal: RgbaTexture,
+    pub leaf_roughness_transmission: RgbaTexture,
+}
+
+/// Bake configuration. `resolution` is clamped to the supported 16..=2048 range.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoughBakeConfig {
+    pub resolution: u32,
+    pub leaf_count: u32,
+    pub seed: u64,
+}
+
+impl BoughBakeConfig {
+    pub fn from_species(species: &Species) -> Self {
+        let seed = species
+            .textures
+            .bough_seed
+            .unwrap_or_else(|| species_texture_seed(species) ^ 0xB0A6_1EAF);
+        Self {
+            resolution: species.textures.bough_resolution.clamp(16, 2048),
+            leaf_count: species.textures.bough_leaf_count.clamp(15, 32),
+            seed,
+        }
+    }
+}
+
+impl Default for BoughBakeConfig {
+    fn default() -> Self {
+        Self {
+            resolution: 1024,
+            leaf_count: 24,
+            seed: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BakeMaterial {
+    front: Vec3,
+    back: Vec3,
+    roughness: f32,
+    thickness: f32,
+    ao: f32,
+    leaf: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BakeTriangle {
+    positions: [Vec3; 3],
+    normals: [Vec3; 3],
+    uvs: [Vec2; 3],
+    material: BakeMaterial,
+}
+
+#[derive(Debug)]
+struct RasterPass {
+    albedo: RgbaTexture,
+    normal: RgbaTexture,
+    packed: RgbaTexture,
+    depth: Vec<f32>,
+}
+
+impl RasterPass {
+    fn new(resolution: u32, front: bool) -> Self {
+        let depth = if front {
+            vec![f32::NEG_INFINITY; (resolution * resolution) as usize]
+        } else {
+            vec![f32::INFINITY; (resolution * resolution) as usize]
+        };
+        Self {
+            albedo: RgbaTexture::new(resolution, resolution),
+            normal: RgbaTexture::new(resolution, resolution),
+            packed: RgbaTexture::new(resolution, resolution),
+            depth,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    origin: Vec3,
+    x: Vec3,
+    y: Vec3,
+    z: Vec3,
+}
+
+impl Frame {
+    fn point(self, p: Vec3) -> Vec3 {
+        self.origin + self.x * p.x + self.y * p.y + self.z * p.z
+    }
+
+    fn normal(self, n: Vec3) -> Vec3 {
+        (self.x * n.x + self.y * n.y + self.z * n.z).normalize_or_zero()
+    }
+}
+
+/// Bake the species' configured bough atlas.
+pub fn bake_bough_atlas(species: &Species) -> BoughAtlas {
+    bake_bough_atlas_with_config(species, &BoughBakeConfig::from_species(species))
+}
+
+/// Bake a bough atlas with an explicit configuration.
+pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig) -> BoughAtlas {
+    let resolution = config.resolution.clamp(16, 2048);
+    let leaf_count = config.leaf_count.clamp(15, 32) as usize;
+    let mut rng = Rng::from_seed(config.seed);
+    let mut triangles = Vec::new();
+    let leaf_shape = species.textures.leaf_shape;
+    let leaf_color = species.textures.leaf_color.unwrap_or([0.24, 0.44, 0.15]);
+    let underside = species.textures.leaf_underside_color.unwrap_or([
+        (leaf_color[0] * 0.72 + 0.12).min(1.0),
+        (leaf_color[1] * 0.82 + 0.10).min(1.0),
+        (leaf_color[2] * 0.70 + 0.08).min(1.0),
+    ]);
+    let wood_color = species.textures.bark_color.unwrap_or([0.34, 0.25, 0.16]);
+
+    let twig_samples = 18usize;
+    let mut twig_points = Vec::with_capacity(twig_samples + 1);
+    let mut twig_radii = Vec::with_capacity(twig_samples + 1);
+    for i in 0..=twig_samples {
+        let t = i as f32 / twig_samples as f32;
+        twig_points.push(twig_point(t));
+        twig_radii.push(lerp(0.0095, 0.0017, t));
+    }
+    let wood = BakeMaterial {
+        front: Vec3::from_array(wood_color),
+        back: Vec3::from_array(wood_color) * 0.75,
+        roughness: 0.82,
+        thickness: 1.0,
+        ao: 0.80,
+        leaf: false,
+    };
+    push_tube(&mut triangles, &twig_points, &twig_radii, 6, wood);
+
+    let outline = generate_leaf_outline(leaf_shape, outline_resolution(leaf_shape));
+    for i in 0..leaf_count {
+        let t = if leaf_count == 1 {
+            0.5
+        } else {
+            0.10 + 0.82 * i as f32 / (leaf_count - 1) as f32
+        };
+        let node = twig_point(t);
+        let tangent = (twig_point((t + 0.015).min(1.0)) - twig_point((t - 0.015).max(0.0)))
+            .normalize_or_zero();
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let (right, _) = create_basis(tangent);
+        let spread = lerp(1.15, 0.64, t) + rng.range(-0.13, 0.13);
+        let lift = rng.range(-0.20, 0.28);
+        let mut dir = (tangent * spread.cos() + right * (side * spread.sin())).normalize_or_zero();
+        dir = (dir + Vec3::Y * lift + Vec3::Z * rng.range(-0.26, 0.34)).normalize_or_zero();
+        let petiole = lerp(0.038, 0.022, t) * rng.variance_mul(0.12);
+        let leaf_base = node + dir * petiole;
+        let length = lerp(0.245, 0.175, t) * rng.variance_mul(0.16);
+        let width = match leaf_shape {
+            LeafShape::Willow | LeafShape::Needle | LeafShape::Sickle => length * 0.44,
+            LeafShape::Maple | LeafShape::Palmate | LeafShape::Ginkgo => length * 0.94,
+            _ => length * 0.72,
+        };
+        let tilt = side * rng.range(-0.55, 0.55);
+        let frame = leaf_frame(leaf_base, dir, tilt);
+        let jitter = rng.range(0.86, 1.12);
+        let warm = rng.range(-0.16, 0.22);
+        let front = Vec3::new(
+            (leaf_color[0] * jitter + warm * 0.20).clamp(0.0, 1.0),
+            (leaf_color[1] * jitter + warm * 0.05).clamp(0.0, 1.0),
+            (leaf_color[2] * jitter - warm * 0.12).clamp(0.0, 1.0),
+        );
+        let back_jitter = rng.range(0.88, 1.08);
+        let back = Vec3::from_array(underside) * back_jitter;
+        let material = BakeMaterial {
+            front,
+            back,
+            roughness: rng.range(0.32, 0.52),
+            thickness: rng.range(0.38, 0.78),
+            ao: rng.range(0.78, 1.0),
+            leaf: true,
+        };
+        push_leaf(&mut triangles, &outline, frame, length, width, material);
+    }
+
+    let mut front = RasterPass::new(resolution, true);
+    let mut back = RasterPass::new(resolution, false);
+    rasterize(&mut front, &triangles, true);
+    rasterize(&mut back, &triangles, false);
+    apply_micro_ao(&mut front);
+    apply_micro_ao(&mut back);
+
+    let mut leaf_albedo = front.albedo;
+    let mut leaf_back_albedo = back.albedo;
+    for i in 0..(resolution * resolution) as usize {
+        let front_alpha = leaf_albedo.pixels[i * 4 + 3];
+        let back_alpha = leaf_back_albedo.pixels[i * 4 + 3];
+        if front_alpha > 0 {
+            leaf_back_albedo.pixels[i * 4 + 3] = front_alpha;
+            if back_alpha == 0 {
+                let shade = 0.72;
+                leaf_back_albedo.pixels[i * 4] = (leaf_albedo.pixels[i * 4] as f32 * shade) as u8;
+                leaf_back_albedo.pixels[i * 4 + 1] =
+                    (leaf_albedo.pixels[i * 4 + 1] as f32 * shade) as u8;
+                leaf_back_albedo.pixels[i * 4 + 2] =
+                    (leaf_albedo.pixels[i * 4 + 2] as f32 * shade) as u8;
+            }
+        } else {
+            leaf_back_albedo.pixels[i * 4 + 3] = 0;
+        }
+    }
+    leaf_albedo.dilate_alpha_rgb(2);
+    leaf_back_albedo.dilate_alpha_rgb(2);
+
+    BoughAtlas {
+        leaf_albedo,
+        leaf_back_albedo,
+        leaf_normal: front.normal,
+        leaf_roughness_transmission: front.packed,
+    }
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn outline_resolution(shape: LeafShape) -> u32 {
+    match shape {
+        LeafShape::Maple | LeafShape::Palmate => 20,
+        LeafShape::OakLobed | LeafShape::Serrated | LeafShape::Ginkgo => 18,
+        LeafShape::Needle | LeafShape::Willow => 10,
+        _ => 14,
+    }
+}
+
+fn twig_point(t: f32) -> Vec3 {
+    let t = t.clamp(0.0, 1.0);
+    Vec3::new(
+        0.085 * (t * 2.8).sin() + 0.018 * (t * 11.0).sin(),
+        -0.47 + 0.93 * t,
+        0.035 * (t * std::f32::consts::PI).sin() - 0.018 * (t * 7.0).sin(),
+    )
+}
+
+fn leaf_frame(origin: Vec3, dir: Vec3, roll: f32) -> Frame {
+    let y = dir.normalize_or_zero();
+    let base_z = if y.z.abs() < 0.95 { Vec3::Z } else { Vec3::Y };
+    let x = base_z.cross(y).normalize_or_zero();
+    let z = x.cross(y).normalize_or_zero();
+    let (s, c) = roll.sin_cos();
+    let xr = x * c + z * s;
+    let zr = z * c - x * s;
+    Frame {
+        origin,
+        x: xr,
+        y,
+        z: zr,
+    }
+}
+
+fn smooth_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
+    let mut normals = vec![Vec3::ZERO; positions.len()];
+    for triangle in indices.as_chunks::<3>().0 {
+        let a = positions[triangle[0] as usize];
+        let b = positions[triangle[1] as usize];
+        let c = positions[triangle[2] as usize];
+        let face = (b - a).cross(c - a);
+        for &index in triangle {
+            normals[index as usize] += face;
+        }
+    }
+    for normal in &mut normals {
+        *normal = normal.normalize_or_zero();
+    }
+    normals
+}
+
+fn push_leaf(
+    triangles: &mut Vec<BakeTriangle>,
+    outline: &[Vec2],
+    frame: Frame,
+    length: f32,
+    width: f32,
+    material: BakeMaterial,
+) {
+    let mut local_positions = Vec::with_capacity(outline.len() + 1);
+    let mut local_uvs = Vec::with_capacity(outline.len() + 1);
+    local_positions.push(Vec3::new(0.0, length * 0.46, length * 0.035));
+    local_uvs.push(Vec2::new(0.5, 0.46));
+    for point in outline {
+        let along = (point.y + 0.5).clamp(0.0, 1.0);
+        let across = (point.x * 1.85).clamp(-1.0, 1.0);
+        let cup = -0.11 * across * across - 0.055 * along * along;
+        let ripple = 0.012 * (along * 18.0 + point.x * 7.0).sin() * across.abs();
+        local_positions.push(Vec3::new(
+            point.x * width,
+            along * length,
+            (cup + ripple) * length,
+        ));
+        local_uvs.push(Vec2::new(
+            (point.x / 0.62 * 0.5 + 0.5).clamp(0.0, 1.0),
+            (1.0 - along).clamp(0.0, 1.0),
+        ));
+    }
+    let mut indices = Vec::with_capacity(outline.len() * 3);
+    for i in 0..outline.len() {
+        indices.extend_from_slice(&[0, 1 + i as u32, 1 + ((i + 1) % outline.len()) as u32]);
+    }
+    let normals = smooth_normals(&local_positions, &indices);
+    for triangle in indices.as_chunks::<3>().0 {
+        let mut positions = [Vec3::ZERO; 3];
+        let mut world_normals = [Vec3::ZERO; 3];
+        let mut uvs = [Vec2::ZERO; 3];
+        for (slot, &index) in triangle.iter().enumerate() {
+            let index = index as usize;
+            positions[slot] = frame.point(local_positions[index]);
+            world_normals[slot] = frame.normal(normals[index]);
+            uvs[slot] = local_uvs[index];
+        }
+        triangles.push(BakeTriangle {
+            positions,
+            normals: world_normals,
+            uvs,
+            material,
+        });
+    }
+}
+
+fn push_tube(
+    triangles: &mut Vec<BakeTriangle>,
+    points: &[Vec3],
+    radii: &[f32],
+    sides: usize,
+    material: BakeMaterial,
+) {
+    if points.len() < 2 {
+        return;
+    }
+    let sides = sides.max(3);
+    let mut frames = Vec::with_capacity(points.len());
+    let mut previous_x = Vec3::X;
+    for (i, point) in points.iter().enumerate() {
+        let before = points[i.saturating_sub(1)];
+        let after = points[(i + 1).min(points.len() - 1)];
+        let tangent = (after - before).normalize_or_zero();
+        let projected = previous_x - tangent * previous_x.dot(tangent);
+        let x = if projected.length_squared() > 1.0e-6 {
+            projected.normalize()
+        } else {
+            create_basis(tangent).0
+        };
+        let z = tangent.cross(x).normalize_or_zero();
+        previous_x = x;
+        frames.push((*point, x, z, tangent));
+    }
+    let mut positions = Vec::with_capacity(points.len() * sides);
+    let mut uvs = Vec::with_capacity(points.len() * sides);
+    for (i, (center, x, z, _)) in frames.iter().enumerate() {
+        let v = i as f32 / (frames.len() - 1) as f32;
+        for side in 0..sides {
+            let angle = side as f32 / sides as f32 * std::f32::consts::TAU;
+            let radial = *x * angle.cos() + *z * angle.sin();
+            positions.push(*center + radial * radii[i]);
+            uvs.push(Vec2::new(side as f32 / sides as f32, v));
+        }
+    }
+    let mut indices = Vec::new();
+    for ring in 0..frames.len() - 1 {
+        for side in 0..sides {
+            let next = (side + 1) % sides;
+            let a = (ring * sides + side) as u32;
+            let b = (ring * sides + next) as u32;
+            let c = ((ring + 1) * sides + next) as u32;
+            let d = ((ring + 1) * sides + side) as u32;
+            indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+    let normals = smooth_normals(&positions, &indices);
+    for triangle in indices.as_chunks::<3>().0 {
+        let mut tri_positions = [Vec3::ZERO; 3];
+        let mut tri_normals = [Vec3::ZERO; 3];
+        let mut tri_uvs = [Vec2::ZERO; 3];
+        for (slot, &index) in triangle.iter().enumerate() {
+            let index = index as usize;
+            tri_positions[slot] = positions[index];
+            tri_normals[slot] = normals[index];
+            tri_uvs[slot] = uvs[index];
+        }
+        triangles.push(BakeTriangle {
+            positions: tri_positions,
+            normals: tri_normals,
+            uvs: tri_uvs,
+            material,
+        });
+    }
+}
+
+fn edge(a: Vec2, b: Vec2, p: Vec2) -> f32 {
+    (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)
+}
+
+fn rasterize(pass: &mut RasterPass, triangles: &[BakeTriangle], front_camera: bool) {
+    let resolution = pass.albedo.width;
+    let res = resolution as f32;
+    for triangle in triangles {
+        let projected = triangle
+            .positions
+            .map(|p| Vec2::new((p.x + 0.5) * res, (0.5 - p.y) * res));
+        let area = edge(projected[0], projected[1], projected[2]);
+        if area.abs() <= 1.0e-7 {
+            continue;
+        }
+        let min_x = projected
+            .iter()
+            .map(|p| p.x)
+            .fold(f32::INFINITY, f32::min)
+            .floor()
+            .max(0.0) as u32;
+        let max_x = projected
+            .iter()
+            .map(|p| p.x)
+            .fold(f32::NEG_INFINITY, f32::max)
+            .ceil()
+            .min(res - 1.0) as u32;
+        let min_y = projected
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::INFINITY, f32::min)
+            .floor()
+            .max(0.0) as u32;
+        let max_y = projected
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::NEG_INFINITY, f32::max)
+            .ceil()
+            .min(res - 1.0) as u32;
+        if min_x > max_x || min_y > max_y {
+            continue;
+        }
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                let w0 = edge(projected[1], projected[2], p) / area;
+                let w1 = edge(projected[2], projected[0], p) / area;
+                let w2 = edge(projected[0], projected[1], p) / area;
+                if w0 < -1.0e-5 || w1 < -1.0e-5 || w2 < -1.0e-5 {
+                    continue;
+                }
+                let depth = triangle.positions[0].z * w0
+                    + triangle.positions[1].z * w1
+                    + triangle.positions[2].z * w2;
+                let index = (y * resolution + x) as usize;
+                let visible = if front_camera {
+                    depth > pass.depth[index]
+                } else {
+                    depth < pass.depth[index]
+                };
+                if !visible {
+                    continue;
+                }
+                pass.depth[index] = depth;
+                let normal = (triangle.normals[0] * w0
+                    + triangle.normals[1] * w1
+                    + triangle.normals[2] * w2)
+                    .normalize_or_zero();
+                let uv = triangle.uvs[0] * w0 + triangle.uvs[1] * w1 + triangle.uvs[2] * w2;
+                let material = triangle.material;
+                let faces_camera = if front_camera {
+                    normal.z >= 0.0
+                } else {
+                    normal.z <= 0.0
+                };
+                let base = if material.leaf {
+                    if faces_camera {
+                        material.front
+                    } else {
+                        material.back
+                    }
+                } else if front_camera {
+                    material.front
+                } else {
+                    material.back
+                };
+                let light = if material.leaf {
+                    let vein = (-((uv.x - 0.5).abs() * 42.0)).exp();
+                    let edge_dark = (1.0 - (uv.x - 0.5).abs() * 0.45).clamp(0.72, 1.0);
+                    (0.84 + 0.16 * normal.z.abs()) * (1.0 - vein * 0.10) * edge_dark
+                } else {
+                    0.78 + 0.22 * normal.z.abs()
+                };
+                let color = (base * light).clamp(Vec3::ZERO, Vec3::ONE);
+                let offset = index * 4;
+                pass.albedo.pixels[offset] = (color.x * 255.0).round() as u8;
+                pass.albedo.pixels[offset + 1] = (color.y * 255.0).round() as u8;
+                pass.albedo.pixels[offset + 2] = (color.z * 255.0).round() as u8;
+                pass.albedo.pixels[offset + 3] = 255;
+                let map_normal = if front_camera {
+                    normal
+                } else {
+                    Vec3::new(-normal.x, normal.y, -normal.z)
+                };
+                pass.normal.pixels[offset] = ((map_normal.x * 0.5 + 0.5) * 255.0).round() as u8;
+                pass.normal.pixels[offset + 1] = ((map_normal.y * 0.5 + 0.5) * 255.0).round() as u8;
+                pass.normal.pixels[offset + 2] = ((map_normal.z * 0.5 + 0.5) * 255.0).round() as u8;
+                pass.normal.pixels[offset + 3] = 255;
+                let edge_transmission = if material.leaf {
+                    (1.0 - (uv.x - 0.5).abs() * 1.5).clamp(0.20, 1.0)
+                } else {
+                    0.0
+                };
+                let thickness = (material.thickness * edge_transmission).clamp(0.0, 1.0);
+                pass.packed.pixels[offset] = (material.roughness.clamp(0.0, 1.0) * 255.0) as u8;
+                pass.packed.pixels[offset + 1] = (thickness * 255.0) as u8;
+                pass.packed.pixels[offset + 2] = (material.ao.clamp(0.0, 1.0) * 255.0) as u8;
+                pass.packed.pixels[offset + 3] = 255;
+            }
+        }
+    }
+}
+
+fn apply_micro_ao(pass: &mut RasterPass) {
+    let resolution = pass.albedo.width;
+    if resolution < 3 {
+        return;
+    }
+    let source = pass.packed.clone();
+    let depth = pass.depth.clone();
+    for y in 1..resolution - 1 {
+        for x in 1..resolution - 1 {
+            let index = (y * resolution + x) as usize;
+            if pass.albedo.pixels[index * 4 + 3] == 0 {
+                continue;
+            }
+            let z = depth[index];
+            let mut occlusion = 0.0f32;
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let neighbor =
+                    ((y as i32 + dy) as u32 * resolution + (x as i32 + dx) as u32) as usize;
+                let dz = depth[neighbor] - z;
+                if dz.is_finite() {
+                    occlusion += (dz * 20.0).clamp(0.0, 0.22);
+                }
+            }
+            let ao = (1.0 - occlusion).clamp(0.45, 1.0);
+            pass.packed.pixels[index * 4 + 2] =
+                (source.pixels[index * 4 + 2] as f32 * ao).round() as u8;
+        }
+    }
+}
+
+/// Encode bytes as base64 for compact glTF extras payloads.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_round_trip_shape() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn baker_is_deterministic() {
+        let species = Species::from_toml(
+            r#"
+[species]
+name = "Bough Test"
+[trunk]
+height = 4.0
+[textures]
+leaf_color = [0.3, 0.5, 0.2]
+bough_baker = true
+bough_resolution = 64
+bough_leaf_count = 15
+"#,
+        )
+        .unwrap();
+        let a = bake_bough_atlas(&species);
+        let b = bake_bough_atlas(&species);
+        assert_eq!(a, b);
+        assert_eq!(a.leaf_albedo.width, 64);
+        assert!(a.leaf_albedo.alpha_coverage() > 0.0);
+        let albedo_alpha: Vec<u8> = a
+            .leaf_albedo
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect();
+        let packed_alpha: Vec<u8> = a
+            .leaf_roughness_transmission
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect();
+        assert_eq!(albedo_alpha, packed_alpha);
+        assert!(
+            a.leaf_roughness_transmission
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[1] > 0)
+        );
+    }
+}

@@ -266,6 +266,19 @@ pub struct TextureSet {
     /// Optional dedicated 2x2 organ atlas albedo+alpha when `inflorescence.separate_material`
     /// or `secondary_inflorescence` is set (opt-in).
     pub organ_albedo: Option<RgbaTexture>,
+    /// Front albedo of the baked 3D bough/sprig atlas (opt-in).
+    pub leaf_albedo: Option<RgbaTexture>,
+    /// Discolorous underside/back albedo of the baked 3D bough (opt-in).
+    pub leaf_back_albedo: Option<RgbaTexture>,
+    /// Tangent-space normal map of the baked 3D bough (opt-in).
+    pub leaf_normal: Option<RgbaTexture>,
+    /// Packed leaf optics: R=cuticle roughness, G=SSS thickness/transmission,
+    /// B=micro-AO, A=alpha (opt-in).
+    pub leaf_roughness_transmission: Option<RgbaTexture>,
+    /// Layered bark weathering: R=moss, G=lichen, B=base dirt (opt-in).
+    pub bark_coating: Option<RgbaTexture>,
+    /// Diffuse transmission factor for the bough leaf material.
+    pub leaf_transmission: f32,
 }
 
 impl TextureSet {
@@ -326,17 +339,35 @@ impl TextureSet {
             (None, None)
         };
 
-        let leaf_card = if species.uses_foliage_atlas() {
-            crate::botanical_cards::foliage_atlas(species, seed, res)
-        } else {
-            leaf_card_for_species(species, seed, res)
-        };
+        let bough = params
+            .bough_baker
+            .then(|| crate::bough_baker::bake_bough_atlas(species));
+        let (leaf_card, leaf_albedo, leaf_back_albedo, leaf_normal, leaf_roughness_transmission) =
+            if let Some(atlas) = bough {
+                (
+                    atlas.leaf_albedo.clone(),
+                    Some(atlas.leaf_albedo),
+                    Some(atlas.leaf_back_albedo),
+                    Some(atlas.leaf_normal),
+                    Some(atlas.leaf_roughness_transmission),
+                )
+            } else {
+                let card = if species.uses_foliage_atlas() {
+                    crate::botanical_cards::foliage_atlas(species, seed, res)
+                } else {
+                    leaf_card_for_species(species, seed, res)
+                };
+                (card, None, None, None, None)
+            };
 
         let organ_albedo = if species.uses_separate_organ_material() {
             Some(crate::botanical_cards::organ_atlas(species, seed, res))
         } else {
             None
         };
+        let bark_coating = params
+            .bark_coating
+            .then(|| bark_coating_mask(&height, res, seed));
 
         Self {
             bark_albedo,
@@ -345,6 +376,16 @@ impl TextureSet {
             upper_bark_albedo,
             upper_bark_normal,
             organ_albedo,
+            leaf_albedo,
+            leaf_back_albedo,
+            leaf_normal,
+            leaf_roughness_transmission,
+            bark_coating,
+            leaf_transmission: if params.bough_baker {
+                params.leaf_transmission.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
         }
     }
 
@@ -897,6 +938,61 @@ fn bark_albedo_from_height(
                 255,
             ];
             tex.pixels[i * 4..i * 4 + 4].copy_from_slice(&px);
+        }
+    }
+    tex
+}
+
+/// Layered bark weathering mask: R=moss, G=lichen, B=base dirt, A=255.
+fn bark_coating_mask(height: &[f32], res: u32, seed: u64) -> RgbaTexture {
+    let mut tex = RgbaTexture::new(res, res);
+    let inv = 1.0 / res as f32;
+    let sample_height = |x: i32, y: i32| -> f32 {
+        let wx = wrap_period(x, res as i32) as usize;
+        let wy = wrap_period(y, res as i32) as usize;
+        height[wy * res as usize + wx]
+    };
+    for y in 0..res {
+        let v = (y as f32 + 0.5) * inv;
+        for x in 0..res {
+            let u = (x as f32 + 0.5) * inv;
+            let i = (y * res + x) as usize;
+            let h = height[i];
+            let moisture = fbm(seed ^ 0x00C0_A701, u * 5.0, v * 5.0, 5, 5, 4);
+            let shade_noise = fbm(seed ^ 0x00C0_A702, u * 13.0, v * 9.0, 13, 9, 3);
+            let up_slope = (sample_height(x as i32, y as i32 + 1)
+                - sample_height(x as i32, y as i32 - 1)
+                + 0.5)
+                .clamp(0.0, 1.0);
+            let shaded = (1.0 - h).clamp(0.0, 1.0);
+            let moss_field =
+                (moisture * 0.55 + shade_noise * 0.25 + shaded * 0.20) * (0.55 + 0.45 * up_slope);
+            let moss = ((moss_field - 0.42) / 0.38).clamp(0.0, 1.0)
+                * (0.45 + 0.55 * shaded)
+                * (1.0 - v * 0.25);
+
+            let (f1, _, cell) = voronoi_f1_f2(seed ^ 0x00C0_A703, u * 8.0, v * 8.0, 8, 8);
+            let lichen_noise = fbm(seed ^ 0x00C0_A704, u * 36.0, v * 36.0, 36, 36, 3);
+            let lichen = ((0.20 - f1) / 0.20).clamp(0.0, 1.0)
+                * smooth(((cell - 0.42) / 0.40).clamp(0.0, 1.0))
+                * (0.45 + 0.55 * lichen_noise)
+                * (0.55 + 0.45 * h);
+
+            let dirt_noise = fbm(seed ^ 0x00C0_A705, u * 10.0, v * 3.0, 10, 3, 3);
+            let dirt = (1.0 - v / 0.32).clamp(0.0, 1.0)
+                * (0.55 + 0.45 * dirt_noise)
+                * (0.65 + 0.35 * shaded);
+
+            tex.set(
+                x,
+                y,
+                [
+                    (moss.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (lichen.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (dirt.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    255,
+                ],
+            );
         }
     }
     tex

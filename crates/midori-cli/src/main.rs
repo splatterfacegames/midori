@@ -681,6 +681,7 @@ fn run_generate(options: &GenerateOptions) -> Result<(), Box<dyn std::error::Err
         organ_roughness: species.inflorescence.as_ref().and_then(|i| i.roughness),
         opaque_foliage: options.foliage == FoliageRenderMode::Opaque,
         metadata: None,
+        sky_visibility: None,
     };
 
     // Generate trees
@@ -774,6 +775,7 @@ fn run_generate(options: &GenerateOptions) -> Result<(), Box<dyn std::error::Err
                 .map(|lod_mesh| lod_mesh.screen_height)
                 .collect(),
         });
+        tree_export_config.sky_visibility = lod_meshes.sky_visibility.clone();
 
         // Export based on LOD option
         let export_start = Instant::now();
@@ -862,6 +864,14 @@ fn run_maps(
         ("upper_bark_albedo", textures.upper_bark_albedo.as_ref()),
         ("upper_bark_normal", textures.upper_bark_normal.as_ref()),
         ("organ_albedo", textures.organ_albedo.as_ref()),
+        ("leaf_albedo", textures.leaf_albedo.as_ref()),
+        ("leaf_back_albedo", textures.leaf_back_albedo.as_ref()),
+        ("leaf_normal", textures.leaf_normal.as_ref()),
+        (
+            "leaf_roughness_transmission",
+            textures.leaf_roughness_transmission.as_ref(),
+        ),
+        ("bark_coating", textures.bark_coating.as_ref()),
     ] {
         if let Some(tex) = tex {
             let path = output_dir.join(format!("{prefix}_{name}.png"));

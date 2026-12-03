@@ -36,6 +36,9 @@ pub struct ExportConfig {
     pub opaque_foliage: bool,
     /// Optional asset metadata for node naming and glTF extras.
     pub metadata: Option<ExportMetadata>,
+    /// Opt-in 3D canopy sky-visibility volume written to
+    /// `extras.midori.sky_visibility`.
+    pub sky_visibility: Option<crate::sky_visibility::SkyVisibilityVolume>,
 }
 
 /// Optional metadata to carry through glTF export.
@@ -71,6 +74,7 @@ impl Default for ExportConfig {
             organ_roughness: None,
             opaque_foliage: false,
             metadata: None,
+            sky_visibility: None,
         }
     }
 }
@@ -289,6 +293,12 @@ fn build_gltf_single(mesh: &Mesh, config: &ExportConfig) -> Result<GltfData, Exp
 }
 
 fn build_gltf_lods(lods: &LodMeshSet, config: &ExportConfig) -> Result<GltfData, ExportError> {
+    let mut resolved_config = config.clone();
+    if resolved_config.sky_visibility.is_none() {
+        resolved_config.sky_visibility = lods.sky_visibility.clone();
+    }
+    let config = &resolved_config;
+
     let mut binary = Vec::new();
     let mut mesh_infos = Vec::new();
 
@@ -443,6 +453,45 @@ fn append_material_images(
         });
         binary.extend_from_slice(&png);
         pad_binary(binary);
+    }
+    for (name, texture, sampler) in [
+        (
+            "leaf_albedo",
+            textures.leaf_albedo.as_ref(),
+            SamplerKind::Clamp,
+        ),
+        (
+            "leaf_back_albedo",
+            textures.leaf_back_albedo.as_ref(),
+            SamplerKind::Clamp,
+        ),
+        (
+            "leaf_normal",
+            textures.leaf_normal.as_ref(),
+            SamplerKind::Clamp,
+        ),
+        (
+            "leaf_roughness_transmission",
+            textures.leaf_roughness_transmission.as_ref(),
+            SamplerKind::Clamp,
+        ),
+        (
+            "bark_coating",
+            textures.bark_coating.as_ref(),
+            SamplerKind::Repeat,
+        ),
+    ] {
+        if let Some(texture) = texture {
+            let png = texture.to_png()?;
+            images.push(ImageInfo {
+                name: name.to_string(),
+                offset: binary.len(),
+                len: png.len(),
+                sampler,
+            });
+            binary.extend_from_slice(&png);
+            pad_binary(binary);
+        }
     }
     Ok(())
 }
@@ -1077,6 +1126,42 @@ fn build_gltf_json(
         });
     }
 
+    let image_index = |name: &str| images.iter().position(|image| image.name == name);
+    if !config.opaque_foliage
+        && let Some(index) = image_index("leaf_albedo")
+    {
+        materials[1]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = json!(index);
+    }
+    if let Some(index) = image_index("bark_coating") {
+        materials[0]["extras"]["midori"]["bark_coating"] = json!({ "index": index });
+        materials[0]["extras"]["midori"]["bark_coating_texture"] = json!({ "index": index });
+    }
+    if let Some(index) = image_index("leaf_back_albedo") {
+        materials[1]["extras"]["midori"]["leaf_back_albedo"] = json!({ "index": index });
+        materials[1]["extras"]["midori"]["leaf_back_albedo_texture"] = json!({ "index": index });
+    }
+    if let Some(index) = image_index("leaf_normal") {
+        materials[1]["normalTexture"] = json!({ "index": index });
+    }
+    let mut uses_diffuse_transmission = false;
+    if let Some(index) = image_index("leaf_roughness_transmission") {
+        let factor = config
+            .textures
+            .as_ref()
+            .map_or(0.0, |textures| textures.leaf_transmission);
+        materials[1]["extensions"]["KHR_materials_diffuse_transmission"] = json!({
+            "diffuseTransmissionFactor": factor,
+            "diffuseTransmissionTexture": { "index": index },
+            "diffuseTransmissionColorFactor": [1.0, 0.96, 0.88]
+        });
+        materials[1]["extras"]["midori"]["leaf_roughness_transmission"] = json!({ "index": index });
+        materials[1]["extras"]["midori"]["leaf_roughness_transmission_texture"] =
+            json!({ "index": index });
+        materials[1]["extras"]["midori"]["leaf_thickness"] = json!({ "index": index });
+        materials[1]["extras"]["midori"]["leaf_thickness_texture"] = json!({ "index": index });
+        uses_diffuse_transmission = true;
+    }
+
     // Build nodes (one per mesh). The first (highest-detail) LOD node carries
     // MSFT_lod: ids = the lower-detail LOD nodes in coarsening order, so
     // engines that understand the extension pick up the whole LOD chain.
@@ -1160,8 +1245,15 @@ fn build_gltf_json(
             .collect();
     }
 
+    let mut extensions_used = Vec::new();
     if meshes.len() > 1 {
-        root["extensionsUsed"] = json!(["MSFT_lod"]);
+        extensions_used.push("MSFT_lod");
+    }
+    if uses_diffuse_transmission {
+        extensions_used.push("KHR_materials_diffuse_transmission");
+    }
+    if !extensions_used.is_empty() {
+        root["extensionsUsed"] = json!(extensions_used);
     }
 
     // Add pivot painter extras
@@ -1182,6 +1274,15 @@ fn build_gltf_json(
             "seed": metadata.seed,
             "lod_screen_heights": metadata.lod_screen_heights,
         });
+    }
+    if let Some(volume) = &config.sky_visibility {
+        if root.get("extras").is_none() {
+            root["extras"] = json!({});
+        }
+        if root["extras"].get("midori").is_none() {
+            root["extras"]["midori"] = json!({});
+        }
+        root["extras"]["midori"]["sky_visibility"] = volume.to_json();
     }
 
     Ok(root)
@@ -1415,6 +1516,7 @@ mod tests {
                     impostor_atlas: None,
                 },
             ],
+            sky_visibility: None,
         }
     }
 
@@ -1634,7 +1736,10 @@ mod tests {
 
     #[test]
     fn test_export_lod_meshes_empty() {
-        let lods = LodMeshSet { meshes: vec![] };
+        let lods = LodMeshSet {
+            meshes: vec![],
+            sky_visibility: None,
+        };
         let config = ExportConfig::default();
         let dir = tempdir().unwrap();
         let path = dir.path().join("empty_lods.glb");
@@ -1990,7 +2095,10 @@ resolution = 64
             impostor_atlas: Some(RgbaTexture::new(16, 8)),
             stats: Default::default(),
         };
-        let lods = LodMeshSet { meshes: vec![lod] };
+        let lods = LodMeshSet {
+            meshes: vec![lod],
+            sky_visibility: None,
+        };
         let config = ExportConfig {
             textures: Some(TextureSet::generate(&species)),
             ..Default::default()

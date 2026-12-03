@@ -513,6 +513,17 @@
           "type": "number",
           "default": 0.0
         },
+        "sky_visibility": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bake a deterministic 32^3 canopy sky-visibility volume into COLOR_0.a"
+        },
+        "sky_visibility_strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 1.0
+        },
         "roughness": {
           "type": "number"
         }
@@ -644,6 +655,39 @@
         "leaf_dead_color": {
           "$ref": "#/$defs/rgb",
           "description": "Held dead leaf colour"
+        },
+        "bough_baker": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in 3D bough/sprig ortho-baker"
+        },
+        "bough_resolution": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 2048,
+          "default": 1024
+        },
+        "bough_leaf_count": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 32,
+          "default": 24
+        },
+        "bough_seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bark_coating": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in layered bark coating mask (R=moss, G=lichen, B=base dirt)"
+        },
+        "leaf_transmission": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0,
+          "description": "KHR_materials_diffuse_transmission factor for baked bough foliage"
         }
       }
     },
@@ -1308,6 +1352,7 @@
         "cross_billboard",
         "billboard",
         "canopy_card",
+        "domed_bough",
         "none"
       ]
     },

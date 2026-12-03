@@ -59,7 +59,7 @@ min_level = 2
 size = 0.62
 size_variance = 0.22
 distribution = "both"
-geometry = "cross_billboard"
+geometry = "domed_bough"
 shape = "oak_lobed"
 up_influence = 0.34
 
@@ -76,6 +76,8 @@ vertex_color = "tint_ao"
 tint_variation = 0.20
 hue_variation = 0.14
 ao_strength = 0.52
+sky_visibility = true
+sky_visibility_strength = 1.1
 roughness = 0.72
 
 [textures]
@@ -87,14 +89,56 @@ leaf_shape = "lobed"
 leaf_card = "cluster"
 bark_color = [0.40, 0.35, 0.29]
 leaf_color = [0.24, 0.44, 0.15]
+bough_baker = true
+bough_resolution = 1024
+bough_leaf_count = 26
+bough_seed = 42041
+bark_coating = true
+leaf_transmission = 0.48
 
 [materials]
 bark = "got_windswept_oak_bark"
 foliage = "got_windswept_oak_leaf"
-notes = "Step 1 hero: space-colonized bark/junctions; Step 2 adds baked bough atlases."
+notes = "Step 2 hero: space-colonized limbs, 3D-baked bough atlases, domed clusters and canopy sky visibility."
 
 [lod]
 preset = "high_quality"
+
+[[lod.levels]]
+index = 0
+name = "Hero"
+target_triangles = 30000
+max_triangles = 45000
+branch_levels = 4
+leaf_geometry = "domed_bough"
+leaf_reduction = 1.0
+ring_resolution = [24, 16, 10, 6]
+screen_height = 0.5
+crown_impostor = false
+
+[[lod.levels]]
+index = 1
+name = "Medium"
+target_triangles = 12000
+max_triangles = 18000
+branch_levels = 3
+leaf_geometry = "domed_bough"
+leaf_reduction = 0.45
+ring_resolution = [12, 8, 5, 4]
+screen_height = 0.2
+crown_impostor = false
+
+[[lod.levels]]
+index = 2
+name = "Low"
+target_triangles = 2500
+max_triangles = 4000
+branch_levels = 2
+leaf_geometry = "billboard"
+leaf_reduction = 0.10
+ring_resolution = [8, 5, 4, 3]
+screen_height = 0.05
+crown_impostor = false
 
 [platform]
 target = "modern_pc"

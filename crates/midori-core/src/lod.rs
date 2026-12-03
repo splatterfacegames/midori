@@ -462,6 +462,8 @@ impl LodLevelConfig {
 pub struct LodMeshSet {
     /// Meshes for each LOD level
     pub meshes: Vec<LodMesh>,
+    /// Opt-in 3D canopy sky-visibility volume baked into leaf `COLOR_0.a`.
+    pub sky_visibility: Option<crate::sky_visibility::SkyVisibilityVolume>,
 }
 
 /// A single LOD level mesh with metadata
@@ -533,6 +535,14 @@ pub fn generate_lod_meshes_with_foliage_mode(
             TextureSet::generate(&imp_species)
         });
 
+    let sky_visibility = species
+        .canopy
+        .sky_visibility
+        .then(|| {
+            crate::sky_visibility::bake_sky_visibility(tree, species.canopy.sky_visibility_strength)
+        })
+        .flatten();
+
     let mut meshes = Vec::with_capacity(config.levels.len());
     for level_config in &config.levels {
         let lod_mesh = generate_single_lod(
@@ -541,11 +551,15 @@ pub fn generate_lod_meshes_with_foliage_mode(
             level_config,
             impostor_textures.as_ref(),
             foliage_mode,
+            sky_visibility.as_ref(),
         );
         meshes.push(lod_mesh);
     }
 
-    LodMeshSet { meshes }
+    LodMeshSet {
+        meshes,
+        sky_visibility,
+    }
 }
 
 /// Generate a single LOD level mesh
@@ -555,6 +569,7 @@ fn generate_single_lod(
     level: &LodLevelConfig,
     impostor_textures: Option<&TextureSet>,
     foliage_mode: crate::opaque_foliage::FoliageRenderMode,
+    sky_visibility: Option<&crate::sky_visibility::SkyVisibilityVolume>,
 ) -> LodMesh {
     // Count branches that will be included
     let branch_count = tree
@@ -625,7 +640,7 @@ fn generate_single_lod(
     let leaf_count;
     let mut impostor_atlas = None;
     let is_opaque = foliage_mode == crate::opaque_foliage::FoliageRenderMode::Opaque;
-    let (leaf_mesh, separate_organ_mesh) = if is_opaque {
+    let (mut leaf_mesh, separate_organ_mesh) = if is_opaque {
         if level.crown_impostor
             || (level.leaf_geometry != LeafGeometry::None && level.leaf_reduction > 0.0)
         {
@@ -906,6 +921,12 @@ fn generate_single_lod(
             }
             v.color = Vec4::new(c[0], c[1], c[2], 1.0);
         }
+    }
+
+    if let Some(volume) = sky_visibility
+        && !leaf_mesh.vertices.is_empty()
+    {
+        volume.bake_mesh_colors(&mut leaf_mesh);
     }
 
     // Merge leaf/impostor geometry with its material.
