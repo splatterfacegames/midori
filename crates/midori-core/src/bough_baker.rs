@@ -201,12 +201,17 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
             if dir.length_squared() < 1.0e-6 {
                 dir = Vec3::Y;
             }
-            let length = lerp(0.55, 0.42, t)
+            let mut length = lerp(0.55, 0.42, t)
                 * rng.variance_mul(0.14)
                 * if twig_index == 0 { 0.88 } else { 1.0 };
+            if leaf_shape == LeafShape::BigleafMaple {
+                length *= 1.32;
+            }
             let width = match leaf_shape {
                 LeafShape::Willow | LeafShape::Needle | LeafShape::Sickle => length * 0.44,
                 LeafShape::Maple | LeafShape::Palmate | LeafShape::Ginkgo => length * 0.94,
+                LeafShape::CedarFrond => length * 0.62,
+                LeafShape::BigleafMaple => length * 1.08,
                 _ => length * 0.72,
             };
             let petiole_length = length * rng.range(0.12, 0.20);
@@ -233,7 +238,15 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
                 ao: rng.range(0.78, 1.0),
                 leaf: true,
             };
-            push_leaf(&mut triangles, &outline, frame, length, width, material);
+            match leaf_shape {
+                LeafShape::Needle => {
+                    push_needle_spray(&mut triangles, frame, length, material, &mut rng);
+                }
+                LeafShape::CedarFrond => {
+                    push_cedar_frond(&mut triangles, frame, length, material, &mut rng);
+                }
+                _ => push_leaf(&mut triangles, &outline, frame, length, width, material),
+            }
         }
     }
     fit_spray_to_atlas(&mut triangles);
@@ -273,6 +286,107 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
         leaf_normal: front.normal,
         leaf_roughness_transmission: front.packed,
     }
+}
+
+fn push_needle_spray(
+    triangles: &mut Vec<BakeTriangle>,
+    frame: Frame,
+    length: f32,
+    material: BakeMaterial,
+    rng: &mut Rng,
+) {
+    let outline = vec![
+        Vec2::new(0.0, -0.5),
+        Vec2::new(0.44, 0.18),
+        Vec2::new(0.0, 0.5),
+        Vec2::new(-0.44, 0.18),
+    ];
+    let pairs = 5;
+    for pair in 0..pairs {
+        let along = 0.08 + 0.84 * pair as f32 / (pairs - 1) as f32;
+        for side in [-1.0_f32, 1.0] {
+            let base = frame.point(Vec3::new(0.0, length * along * 0.38, 0.0));
+            let dir = (frame.y * 0.42
+                + frame.x * (side * (0.82 - along * 0.18))
+                + frame.z * rng.range(-0.20, 0.20))
+            .normalize_or_zero();
+            let needle_len = length * rng.range(0.26, 0.42) * (1.0 - along * 0.28);
+            let needle_frame = leaf_frame(base, dir, side * rng.range(-0.30, 0.30));
+            let mut needle_material = material;
+            needle_material.front = material.front.lerp(
+                material.tip,
+                (along * 0.55 + rng.range(0.0, 0.25)).clamp(0.0, 0.75),
+            );
+            push_leaf(
+                triangles,
+                &outline,
+                needle_frame,
+                needle_len,
+                needle_len * 0.24,
+                needle_material,
+            );
+        }
+    }
+}
+
+fn push_cedar_frond(
+    triangles: &mut Vec<BakeTriangle>,
+    frame: Frame,
+    length: f32,
+    material: BakeMaterial,
+    rng: &mut Rng,
+) {
+    let rachis = [
+        frame.point(Vec3::ZERO),
+        frame.point(Vec3::new(0.0, length * 0.48, length * 0.015)),
+        frame.point(Vec3::new(0.0, length, 0.0)),
+    ];
+    push_tube(triangles, &rachis, &[0.0016, 0.0010, 0.00045], 5, material);
+    let scale_outline = vec![
+        Vec2::new(0.0, -0.5),
+        Vec2::new(0.50, -0.18),
+        Vec2::new(0.34, 0.28),
+        Vec2::new(0.0, 0.5),
+        Vec2::new(-0.34, 0.28),
+        Vec2::new(-0.50, -0.18),
+    ];
+    for pair in 1..=7 {
+        let along = pair as f32 / 8.0;
+        for side in [-1.0_f32, 1.0] {
+            let base = frame.point(Vec3::new(0.0, length * along, 0.0));
+            let dir = (frame.y * (0.46 - along * 0.12)
+                + frame.x * (side * (0.86 - along * 0.16))
+                + frame.z * rng.range(-0.12, 0.12))
+            .normalize_or_zero();
+            let scale_len = length * rng.range(0.21, 0.29) * (1.0 - along * 0.32);
+            let scale_frame = leaf_frame(base, dir, side * rng.range(-0.24, 0.24));
+            let mut scale_material = material;
+            scale_material.front = material
+                .front
+                .lerp(material.tip, (0.18 + along * 0.48).clamp(0.0, 0.72));
+            push_leaf(
+                triangles,
+                &scale_outline,
+                scale_frame,
+                scale_len,
+                scale_len * 0.76,
+                scale_material,
+            );
+        }
+    }
+    let tip_frame = leaf_frame(
+        frame.point(Vec3::new(0.0, length, 0.0)),
+        frame.y,
+        rng.range(-0.2, 0.2),
+    );
+    push_leaf(
+        triangles,
+        &scale_outline,
+        tip_frame,
+        length * 0.24,
+        length * 0.20,
+        material,
+    );
 }
 
 fn main_spray_point(t: f32) -> Vec3 {
@@ -409,6 +523,36 @@ fn leaf_palette(
             Vec3::new(0.55, 0.45, 0.10),
         );
     }
+    if matches!(shape, LeafShape::Needle) {
+        let front = cfg * jitter;
+        let back = under * rng.range(0.92, 1.08);
+        return (
+            front,
+            back,
+            cfg.lerp(Vec3::new(0.44, 0.58, 0.28), 0.40),
+            cfg.lerp(Vec3::new(0.42, 0.66, 0.20), 0.62),
+        );
+    }
+    if matches!(shape, LeafShape::CedarFrond) {
+        let front = cfg * jitter;
+        let back = under * rng.range(0.90, 1.08);
+        return (
+            front,
+            back,
+            cfg.lerp(Vec3::new(0.58, 0.66, 0.26), 0.38),
+            cfg.lerp(Vec3::new(0.66, 0.72, 0.24), 0.58),
+        );
+    }
+    if matches!(shape, LeafShape::BigleafMaple) {
+        let front = cfg * jitter;
+        let back = under * rng.range(0.90, 1.08);
+        return (
+            front,
+            back,
+            cfg.lerp(Vec3::new(0.68, 0.74, 0.30), 0.35),
+            cfg.lerp(Vec3::new(0.72, 0.80, 0.26), 0.36),
+        );
+    }
     let front = Vec3::new(
         cfg.x * jitter + warm * 0.20,
         cfg.y * jitter + warm * 0.05,
@@ -426,7 +570,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 fn outline_resolution(shape: LeafShape) -> u32 {
     match shape {
-        LeafShape::Maple | LeafShape::Palmate => 96,
+        LeafShape::Maple | LeafShape::Palmate | LeafShape::BigleafMaple => 96,
         LeafShape::OakLobed | LeafShape::Serrated | LeafShape::Ginkgo => 80,
         LeafShape::Needle | LeafShape::Willow => 32,
         _ => 56,

@@ -2141,6 +2141,9 @@ fn meadow_form_name(form: crate::geometric_meadow::MeadowForm) -> &'static str {
         crate::geometric_meadow::MeadowForm::Pampas => "pampas",
         crate::geometric_meadow::MeadowForm::Wildflower => "wildflower",
         crate::geometric_meadow::MeadowForm::Sedge => "sedge",
+        crate::geometric_meadow::MeadowForm::SwordFern => "sword_fern",
+        crate::geometric_meadow::MeadowForm::Salal => "salal",
+        crate::geometric_meadow::MeadowForm::MossHummock => "moss_hummock",
     }
 }
 

@@ -1938,6 +1938,34 @@ pub(crate) fn leaf_sdf(p: Vec2, shape: LeafShape) -> f32 {
             let l_d = (Vec2::new(l_p.x * 1.45, l_p.y * 1.35)).length() - 0.24;
             c_d.min(l_d)
         }
+        LeafShape::CedarFrond => {
+            // Thuja plicata flat spray: a tapered rachis edged with overlapping
+            // scale-leaf scallops and short pinnate side branchlets.
+            let y_norm = ((py + 0.50) / 1.02).clamp(0.0, 1.0);
+            let taper = (y_norm * PI).sin().max(0.0).powf(0.72);
+            let scale_scallop = 0.78 + 0.22 * (y_norm * 30.0).cos();
+            let side_spray = 0.86 + 0.14 * (y_norm * 11.0).sin().abs() * (1.0 - y_norm * 0.35);
+            let half_w = 0.20 * taper * scale_scallop * side_spray;
+            let d_side = px - half_w;
+            let d_end = py.abs() - 0.51;
+            smooth_max_2d(d_side, d_end)
+        }
+        LeafShape::BigleafMaple => {
+            // Acer macrophyllum: broad five-lobed palmate blade with deep
+            // rounded sinuses and a broad central lobe.
+            let shifted = Vec2::new(p.x, py + 0.20);
+            let r = shifted.length();
+            let angle = shifted.x.abs().atan2(shifted.y);
+            let apical = 0.98 * (-((angle - 0.0) / 0.34).powi(2)).exp();
+            let lateral = 0.84 * (-((angle - 0.78) / 0.31).powi(2)).exp();
+            let basal = 0.62 * (-((angle - 1.58) / 0.29).powi(2)).exp();
+            let lobe_env = apical.max(lateral).max(basal);
+            let sinus = 0.10 * (-((angle - 0.40) / 0.13).powi(2)).exp()
+                + 0.09 * (-((angle - 1.18) / 0.14).powi(2)).exp();
+            let teeth = 0.018 * (angle * 24.0).sin().abs() * lobe_env;
+            let target_r = (0.12 + 0.62 * lobe_env - sinus + teeth).max(0.06);
+            r - target_r
+        }
     }
 }
 

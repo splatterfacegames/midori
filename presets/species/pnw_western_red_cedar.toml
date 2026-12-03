@@ -1,0 +1,175 @@
+# PNW Western Red Cedar — ancient Thuja plicata with a fluted buttress base
+# and pendulous J-curved limbs cloaked in cascading scale-leaf fronds.
+
+[species]
+name = "PNW Western Red Cedar"
+scientific = "Thuja plicata"
+latin = "Thuja plicata"
+biome = "temperate_rainforest"
+tags = ["conifer", "evergreen", "cedar", "pnw", "old_growth", "hero"]
+
+[generator]
+family = "weber_penn"
+notes = "Pendulous J-curved scaffold limbs with upturned tips and flattened cedar-frond cascades."
+
+[growth]
+root_buttress_count = 8
+root_buttress_flare = 1.65
+root_buttress_height = 2.4
+branch_collar_swell = 1.46
+
+[trunk]
+height = 22.0
+height_variance = 0.07
+radius = 0.86
+taper = 0.76
+taper_profile = "exponential"
+curve = 12.0
+curve_variance = 3.0
+curve_back = 8.0
+segments = 20
+buttress = 1.35
+
+[crown]
+shape = "hemispherical"
+offset = 0.25
+density = 1.0
+width_ratio = 1.35
+
+[branches.level1]
+count = 16
+length = 4.8
+length_variance = 0.22
+radius_ratio = 0.42
+taper = 0.74
+angle = 72.0
+angle_variance = 9.0
+rotation = 137.5
+gravity = -0.32
+curve = 9.0
+curve_variance = 4.0
+curve_back = 10.0
+segments = 8
+tip_upturn = 20.0
+
+[branches.level2]
+count = 3
+length = 2.35
+length_variance = 0.22
+radius_ratio = 0.48
+taper = 0.72
+angle = 56.0
+angle_variance = 10.0
+rotation = 137.5
+gravity = -0.25
+curve = 6.0
+curve_variance = 3.5
+curve_back = 8.0
+segments = 5
+tip_upturn = 15.0
+
+[branches.level3]
+count = 2
+length = 1.10
+length_variance = 0.24
+radius_ratio = 0.50
+taper = 0.70
+angle = 50.0
+angle_variance = 12.0
+rotation = 137.5
+gravity = -0.18
+curve = 4.0
+curve_variance = 3.0
+segments = 3
+tip_upturn = 12.0
+
+[leaves]
+count = 3200
+min_level = 2
+size = 0.72
+size_variance = 0.22
+distribution = "both"
+geometry = "domed_bough"
+shape = "cedar_frond"
+up_influence = 0.34
+
+[canopy]
+normals = "canopy"
+normal_blend = 0.86
+up_bias = 0.32
+clump_weight = 0.78
+clump_level = 1
+crown_fill = 720
+shell = 0.22
+single_sided = false
+vertex_color = "tint_ao"
+tint_variation = 0.20
+hue_variation = 0.14
+ao_strength = 0.52
+sky_visibility = true
+sky_visibility_strength = 1.0
+roughness = 0.70
+
+[textures]
+bark_prompt = "Ancient western red cedar, warm cinnamon fibrous bark with deep flutes and emerald moss"
+leaf_prompt = "Thuja plicata flattened scale-leaf cedar fronds, deep emerald with golden-green sunlit tips"
+resolution = 1024
+bark_style = "stringy"
+leaf_shape = "cedar_frond"
+leaf_card = "cluster"
+bark_color = [0.36, 0.21, 0.14]
+leaf_color = [0.10, 0.26, 0.11]
+leaf_underside_color = [0.17, 0.34, 0.16]
+bough_baker = true
+bough_resolution = 1024
+bough_leaf_count = 36
+bough_seed = 43002
+bark_coating = true
+leaf_transmission = 0.42
+
+[materials]
+bark = "pnw_western_red_cedar_bark"
+foliage = "pnw_western_red_cedar_fronds"
+notes = "Fluted ancient cedar with cinnamon bark, emerald moss and cascading 3D-baked scale fronds."
+
+[lod]
+preset = "high_quality"
+
+[[lod.levels]]
+index = 0
+name = "Hero"
+target_triangles = 34000
+max_triangles = 44000
+branch_levels = 3
+leaf_geometry = "domed_bough"
+leaf_reduction = 1.0
+ring_resolution = [20, 12, 7, 4]
+screen_height = 0.5
+crown_impostor = false
+
+[[lod.levels]]
+index = 1
+name = "Medium"
+target_triangles = 12000
+max_triangles = 18000
+branch_levels = 2
+leaf_geometry = "domed_bough"
+leaf_reduction = 0.38
+ring_resolution = [12, 8, 5, 3]
+screen_height = 0.2
+crown_impostor = false
+
+[[lod.levels]]
+index = 2
+name = "Low"
+target_triangles = 2600
+max_triangles = 4000
+branch_levels = 1
+leaf_geometry = "billboard"
+leaf_reduction = 0.10
+ring_resolution = [8, 5, 3, 2]
+screen_height = 0.05
+crown_impostor = false
+
+[platform]
+target = "modern_pc"

@@ -1,0 +1,164 @@
+# PNW Rainforest Floor — damp cedar-duff humus with zero-alpha 3D sword
+# fern, salal, moss hummock and fine sedge strata.
+
+[asset]
+kind = "nature_patch"
+name = "PNW Rainforest Floor"
+units = "meters"
+
+[patch]
+size = 24.0
+seed = 9301
+biome = "pnw_temperate_rainforest"
+tags = ["pnw", "rainforest", "geometric", "zero_alpha", "fern", "moss"]
+
+[soil]
+profile = "cedar_duff_humus"
+color = "#241d14"
+mound_scale = 0.08
+mound_height = 0.26
+mound_coverage = 0.88
+relief_scale = 0.45
+relief_strength = 0.24
+wetness_coverage = 0.62
+wetness_scale = 0.11
+wetness_edge = 0.24
+
+[ecology]
+canopy_shade = 0.78
+canopy_scale = 0.085
+
+# Hero rainforest carpet: arching pinnate sword-fern rosettes.
+[[groundcover.layers]]
+kind = "weed"
+name = "sword_fern_drifts"
+density = 0.96
+coverage = 0.96
+patch_scale = 0.10
+patch_softness = 0.32
+height = 0.74
+width = 0.11
+color_base = "#102d16"
+color_tip = "#3f8f35"
+
+[groundcover.layers.geometry]
+form = "sword_fern"
+frond_count = 14
+
+[groundcover.layers.niche]
+light = [0.0, 0.78]
+moisture = [0.38, 1.0]
+slope_degrees = [0.0, 32.0]
+
+# Low evergreen salal / huckleberry understorey.
+[[groundcover.layers]]
+kind = "shrub"
+name = "salal_understory"
+density = 0.56
+coverage = 0.52
+patch_scale = 0.13
+patch_softness = 0.30
+height = 0.58
+width = 0.09
+color_base = "#183418"
+color_tip = "#4d8a32"
+
+[groundcover.layers.geometry]
+form = "salal"
+leaf_count = 18
+
+[groundcover.layers.niche]
+light = [0.0, 0.72]
+moisture = [0.30, 1.0]
+slope_degrees = [0.0, 30.0]
+
+# Cushioned moss pillows with wood-sorrel in damp shaded micro-hollows.
+[[groundcover.layers]]
+kind = "moss"
+name = "moss_hummock_hollows"
+density = 0.62
+coverage = 0.58
+patch_scale = 0.14
+patch_softness = 0.30
+height = 0.20
+width = 0.44
+color_base = "#153219"
+color_tip = "#65a844"
+
+[groundcover.layers.geometry]
+form = "moss_hummock"
+oxalis_count = 5
+flower_count = 3
+
+[groundcover.layers.niche]
+light = [0.0, 0.58]
+moisture = [0.52, 1.0]
+slope_degrees = [0.0, 18.0]
+
+# Fine damp rainforest sedge accents.
+[[groundcover.layers]]
+kind = "weed"
+name = "rainforest_sedge"
+density = 0.42
+coverage = 0.48
+patch_scale = 0.12
+patch_softness = 0.28
+height = 0.44
+width = 0.028
+curl = 0.82
+color_base = "#1d3b1c"
+color_tip = "#79a64a"
+
+[groundcover.layers.geometry]
+form = "sedge"
+blade_count = 9
+
+[groundcover.layers.niche]
+light = [0.0, 0.80]
+moisture = [0.45, 1.0]
+slope_degrees = [0.0, 24.0]
+
+[wind]
+strength = 0.34
+speed = 1.4
+direction_degrees = 28
+gust_scale = 0.38
+flutter = 0.42
+
+[profiles.mobile]
+tile_size = 16.0
+terrain_resolution = 64
+lod0_max_triangles = 512
+lod1_max_triangles = 192
+lod2_max_triangles = 64
+lod0_max_distance = 10.0
+lod1_max_distance = 24.0
+lod2_max_distance = 48.0
+material_slots = 1
+max_instances_per_tile = 65536
+max_instances_per_chunk = 16384
+density_scale = 0.70
+cull_start = 24.0
+cull_end = 48.0
+shadows = false
+grass_collision = false
+moss_collision = false
+
+[profiles.console]
+tile_size = 32.0
+terrain_resolution = 128
+lod0_max_triangles = 1024
+lod1_max_triangles = 384
+lod2_max_triangles = 128
+lod0_max_distance = 18.0
+lod1_max_distance = 44.0
+lod2_max_distance = 96.0
+material_slots = 1
+max_instances_per_tile = 65536
+max_instances_per_chunk = 16384
+density_scale = 1.0
+cull_start = 44.0
+cull_end = 96.0
+shadows = false
+grass_collision = false
+moss_collision = false

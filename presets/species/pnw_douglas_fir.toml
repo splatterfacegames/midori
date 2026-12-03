@@ -1,0 +1,173 @@
+# PNW Douglas Fir — old-growth Pseudotsuga menziesii with a clear soaring
+# bole and irregular horizontal bough shelves separated by sky gaps.
+
+[species]
+name = "PNW Douglas Fir"
+scientific = "Pseudotsuga menziesii"
+latin = "Pseudotsuga menziesii"
+biome = "temperate_rainforest"
+tags = ["conifer", "evergreen", "pnw", "old_growth", "hero"]
+
+[generator]
+family = "weber_penn"
+notes = "Whorled horizontal scaffold boughs with broken tier spacing and a clear lower bole."
+
+[growth]
+root_buttress_count = 6
+root_buttress_flare = 1.42
+root_buttress_height = 1.35
+branch_collar_swell = 1.32
+
+[trunk]
+height = 26.0
+height_variance = 0.06
+radius = 0.76
+taper = 0.73
+taper_profile = "exponential"
+curve = 8.0
+curve_variance = 2.0
+curve_back = 4.0
+segments = 20
+buttress = 1.25
+
+[crown]
+shape = "columnar"
+offset = 0.48
+density = 1.0
+width_ratio = 1.10
+
+[branches.level1]
+count = 30
+length = 4.9
+length_variance = 0.26
+radius_ratio = 0.40
+taper = 0.72
+angle = 79.0
+angle_variance = 7.0
+rotation = 72.0
+gravity = -0.035
+curve = 4.0
+curve_variance = 3.0
+segments = 5
+tip_upturn = 3.0
+whorl_spacing_variance = 0.16
+
+[branches.level2]
+count = 2
+length = 2.25
+length_variance = 0.24
+radius_ratio = 0.48
+taper = 0.70
+angle = 58.0
+angle_variance = 10.0
+rotation = 90.0
+gravity = -0.025
+curve = 3.0
+curve_variance = 2.5
+segments = 2
+tip_upturn = 2.0
+
+[branches.level3]
+count = 1
+length = 1.05
+length_variance = 0.22
+radius_ratio = 0.50
+taper = 0.68
+angle = 52.0
+angle_variance = 12.0
+rotation = 120.0
+gravity = -0.02
+curve = 2.0
+curve_variance = 2.0
+segments = 2
+
+[leaves]
+count = 3000
+min_level = 2
+size = 0.88
+size_variance = 0.24
+distribution = "both"
+geometry = "domed_bough"
+shape = "needle"
+up_influence = 0.30
+
+[canopy]
+normals = "canopy"
+normal_blend = 0.84
+up_bias = 0.30
+clump_weight = 0.72
+clump_level = 1
+crown_fill = 620
+shell = 0.20
+single_sided = false
+vertex_color = "tint_ao"
+tint_variation = 0.18
+hue_variation = 0.12
+ao_strength = 0.55
+sky_visibility = true
+sky_visibility_strength = 1.15
+roughness = 0.74
+
+[textures]
+bark_prompt = "Ancient Douglas fir, deeply furrowed weathered grey-umber bark with emerald moss in the crevices"
+leaf_prompt = "Pseudotsuga menziesii bottle-brush needle spray, dark Cascadia evergreen with fresh spring-green tips"
+resolution = 1024
+bark_style = "furrowed"
+leaf_shape = "needle"
+leaf_card = "cluster"
+bark_color = [0.27, 0.24, 0.21]
+leaf_color = [0.07, 0.19, 0.09]
+leaf_underside_color = [0.12, 0.26, 0.14]
+bough_baker = true
+bough_resolution = 1024
+bough_leaf_count = 40
+bough_seed = 43001
+bark_coating = true
+leaf_transmission = 0.35
+
+[materials]
+bark = "pnw_douglas_fir_bark"
+foliage = "pnw_douglas_fir_needles"
+notes = "Old-growth Cascadia fir with mossy furrowed bark and 3D-baked bottle-brush boughs."
+
+[lod]
+preset = "high_quality"
+
+[[lod.levels]]
+index = 0
+name = "Hero"
+target_triangles = 34000
+max_triangles = 44000
+branch_levels = 3
+leaf_geometry = "domed_bough"
+leaf_reduction = 1.0
+ring_resolution = [20, 12, 7, 4]
+screen_height = 0.5
+crown_impostor = false
+
+[[lod.levels]]
+index = 1
+name = "Medium"
+target_triangles = 12000
+max_triangles = 18000
+branch_levels = 2
+leaf_geometry = "domed_bough"
+leaf_reduction = 0.38
+ring_resolution = [12, 8, 5, 3]
+screen_height = 0.2
+crown_impostor = false
+
+[[lod.levels]]
+index = 2
+name = "Low"
+target_triangles = 2600
+max_triangles = 4000
+branch_levels = 1
+leaf_geometry = "billboard"
+leaf_reduction = 0.10
+ring_resolution = [8, 5, 3, 2]
+screen_height = 0.05
+crown_impostor = false
+
+[platform]
+target = "modern_pc"

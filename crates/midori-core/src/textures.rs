@@ -365,9 +365,14 @@ impl TextureSet {
         } else {
             None
         };
+        let lush_rainforest_moss = species
+            .species
+            .biome
+            .to_ascii_lowercase()
+            .contains("rainforest");
         let bark_coating = params
             .bark_coating
-            .then(|| bark_coating_mask(&height, res, seed));
+            .then(|| bark_coating_mask(&height, res, seed, lush_rainforest_moss));
 
         Self {
             bark_albedo,
@@ -944,7 +949,12 @@ fn bark_albedo_from_height(
 }
 
 /// Layered bark weathering mask: R=moss, G=lichen, B=base dirt, A=255.
-fn bark_coating_mask(height: &[f32], res: u32, seed: u64) -> RgbaTexture {
+fn bark_coating_mask(
+    height: &[f32],
+    res: u32,
+    seed: u64,
+    lush_rainforest_moss: bool,
+) -> RgbaTexture {
     let mut tex = RgbaTexture::new(res, res);
     let inv = 1.0 / res as f32;
     let sample_height = |x: i32, y: i32| -> f32 {
@@ -967,9 +977,15 @@ fn bark_coating_mask(height: &[f32], res: u32, seed: u64) -> RgbaTexture {
             let shaded = (1.0 - h).clamp(0.0, 1.0);
             let moss_field =
                 (moisture * 0.55 + shade_noise * 0.25 + shaded * 0.20) * (0.55 + 0.45 * up_slope);
-            let moss = ((moss_field - 0.42) / 0.38).clamp(0.0, 1.0)
+            let mut moss = ((moss_field - 0.42) / 0.38).clamp(0.0, 1.0)
                 * (0.45 + 0.55 * shaded)
                 * (1.0 - v * 0.25);
+            if lush_rainforest_moss {
+                let deep_moss = ((moss_field - 0.32) / 0.40).clamp(0.0, 1.0)
+                    * (0.55 + 0.45 * shaded)
+                    * (1.0 - v * 0.16);
+                moss = (moss * 0.45 + deep_moss * 0.85).clamp(0.0, 1.0);
+            }
 
             let warp_u = fbm(seed ^ 0x00C0_A703, u * 4.0, v * 4.0, 4, 4, 3) - 0.5;
             let warp_v = fbm(seed ^ 0x00C0_A704, u * 4.0 + 7.3, v * 4.0 + 3.1, 4, 4, 3) - 0.5;
@@ -986,13 +1002,19 @@ fn bark_coating_mask(height: &[f32], res: u32, seed: u64) -> RgbaTexture {
             );
             let crust = smooth(((body - 0.44) / 0.24).clamp(0.0, 1.0));
             let broken = smooth(((detail - 0.36) / 0.34).clamp(0.0, 1.0));
-            let lichen =
+            let mut lichen =
                 crust * (0.42 + 0.58 * broken) * (0.55 + 0.45 * detail) * (0.55 + 0.45 * h);
+            if lush_rainforest_moss {
+                lichen *= 0.72;
+            }
 
             let dirt_noise = fbm(seed ^ 0x00C0_A705, u * 10.0, v * 3.0, 10, 3, 3);
-            let dirt = (1.0 - v / 0.32).clamp(0.0, 1.0)
+            let mut dirt = (1.0 - v / 0.32).clamp(0.0, 1.0)
                 * (0.55 + 0.45 * dirt_noise)
                 * (0.65 + 0.35 * shaded);
+            if lush_rainforest_moss {
+                dirt *= 0.82;
+            }
 
             tex.set(
                 x,

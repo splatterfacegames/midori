@@ -1365,6 +1365,14 @@ pub enum LeafShape {
     BroadEucalypt,
     /// Three-leaflet compound leaf (coral tree *Erythrina x sykesii*)
     Trifoliate,
+    /// Flattened scale-leaf cedar frond with feathery pinnate branching
+    /// (western red cedar *Thuja plicata*).
+    #[serde(alias = "cedar", alias = "scale_frond")]
+    CedarFrond,
+    /// Broad five-lobed palmate leaf of Pacific Northwest bigleaf maple
+    /// (*Acer macrophyllum*).
+    #[serde(alias = "bigleaf", alias = "acer_macrophyllum")]
+    BigleafMaple,
 }
 
 impl LeafShape {
@@ -1381,8 +1389,8 @@ impl LeafShape {
             LeafShape::Banksia | LeafShape::BullBanksia => 28,
             LeafShape::Serrated | LeafShape::Ginkgo | LeafShape::Ivy | LeafShape::Paddle => 24,
             LeafShape::OakLobed => 20,
-            LeafShape::Maple => 30,
-            LeafShape::Palmate => 36,
+            LeafShape::Maple | LeafShape::CedarFrond => 30,
+            LeafShape::BigleafMaple | LeafShape::Palmate => 36,
         }
     }
 }

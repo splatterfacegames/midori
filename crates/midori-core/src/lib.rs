@@ -72,8 +72,10 @@ pub use generation::{
 };
 pub use geometric_meadow::{
     GRASS_BLADES_PER_CLUMP, GRASS_LOD0_VERTICES_PER_BLADE, GRASS_LOD1_VERTICES_PER_BLADE,
-    GeometricMeadowConfig, MeadowForm, build_grass_clump, build_pampas_clump, build_sedge_clump,
-    build_wildflower_clump, generate_geometric_prototype, generate_meadow_prototype,
+    GeometricMeadowConfig, MOSS_HUMMOCK_DEFAULT_OXALIS, MeadowForm, SALAL_DEFAULT_LEAVES,
+    SWORD_FERN_DEFAULT_FRONDS, build_grass_clump, build_moss_hummock, build_pampas_clump,
+    build_salal, build_sedge_clump, build_sword_fern, build_wildflower_clump,
+    generate_geometric_prototype, generate_meadow_prototype,
 };
 pub use impostor::{Impostor, bake_impostor};
 pub use leaves::{LeafConfig, add_leaves_to_tree, generate_leaf_mesh, place_leaves};

@@ -1379,7 +1379,9 @@
         "bull_banksia",
         "paperbark",
         "broad_eucalypt",
-        "trifoliate"
+        "trifoliate",
+        "cedar_frond",
+        "bigleaf_maple"
       ],
       "description": "lobed is a legacy alias for oak_lobed"
     },

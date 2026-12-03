@@ -1,0 +1,144 @@
+# PNW Old-Growth Rainforest — multi-stratum Cascadia stand with Douglas-fir
+# emergents, fluted western red cedar, mossy bigleaf maple and a geometric floor.
+
+[asset]
+kind = "nature_stand"
+name = "PNW Old-Growth Rainforest"
+
+[stand]
+biome = "pnw_temperate_rainforest"
+floor = "presets/nature/pnw_rainforest_floor.toml"
+seed = 9302
+variants_per_species_size = 1
+edge_width = 6.0
+exclude_trunk_clearance = 1.4
+wind_direction_degrees = 28.0
+
+[stand.condition]
+years_since_fire = 80.0
+dieback = 0.0
+
+[[strata]]
+name = "emergent_canopy"
+cover = 0.42
+min_spacing = 8.0
+clump_radius = 16.0
+pattern = "clumped"
+under_tolerance = "neutral"
+
+  [[strata.species]]
+  preset = "presets/species/pnw_douglas_fir.toml"
+  share = 0.58
+  size_classes = { mature = 1.0 }
+
+  [[strata.species]]
+  preset = "presets/species/pnw_western_red_cedar.toml"
+  share = 0.42
+  size_classes = { mature = 1.0 }
+
+[[strata]]
+name = "mossy_midcanopy"
+cover = 0.30
+min_spacing = 5.0
+clump_radius = 12.0
+pattern = "clumped"
+under_tolerance = "prefer"
+
+  [[strata.species]]
+  preset = "presets/species/pnw_bigleaf_maple.toml"
+  share = 1.0
+  size_classes = { mature = 1.0 }
+
+[[meadow_strata]]
+name = "stand_sword_fern"
+kind = "weed"
+density = 0.92
+coverage = 0.94
+patch_scale = 0.10
+patch_softness = 0.32
+height = 0.74
+width = 0.11
+color_base = "#102d16"
+color_tip = "#3f8f35"
+cover = 0.88
+min_spacing = 0.65
+
+[meadow_strata.geometry]
+form = "sword_fern"
+frond_count = 14
+
+[meadow_strata.niche]
+light = [0.0, 0.78]
+moisture = [0.38, 1.0]
+slope_degrees = [0.0, 32.0]
+
+[[meadow_strata]]
+name = "stand_salal"
+kind = "shrub"
+density = 0.52
+coverage = 0.50
+patch_scale = 0.13
+patch_softness = 0.30
+height = 0.58
+width = 0.09
+color_base = "#183418"
+color_tip = "#4d8a32"
+cover = 0.50
+min_spacing = 0.85
+
+[meadow_strata.geometry]
+form = "salal"
+leaf_count = 18
+
+[meadow_strata.niche]
+light = [0.0, 0.72]
+moisture = [0.30, 1.0]
+slope_degrees = [0.0, 30.0]
+
+[[meadow_strata]]
+name = "stand_moss_hummock"
+kind = "moss"
+density = 0.58
+coverage = 0.56
+patch_scale = 0.14
+patch_softness = 0.30
+height = 0.20
+width = 0.44
+color_base = "#153219"
+color_tip = "#65a844"
+cover = 0.54
+min_spacing = 0.80
+
+[meadow_strata.geometry]
+form = "moss_hummock"
+oxalis_count = 5
+flower_count = 3
+
+[meadow_strata.niche]
+light = [0.0, 0.58]
+moisture = [0.52, 1.0]
+slope_degrees = [0.0, 18.0]
+
+[[meadow_strata]]
+name = "stand_rainforest_sedge"
+kind = "weed"
+density = 0.40
+coverage = 0.46
+patch_scale = 0.12
+patch_softness = 0.28
+height = 0.44
+width = 0.028
+curl = 0.82
+color_base = "#1d3b1c"
+color_tip = "#79a64a"
+cover = 0.44
+min_spacing = 0.75
+
+[meadow_strata.geometry]
+form = "sedge"
+blade_count = 9
+
+[meadow_strata.niche]
+light = [0.0, 0.80]
+moisture = [0.45, 1.0]
+slope_degrees = [0.0, 24.0]

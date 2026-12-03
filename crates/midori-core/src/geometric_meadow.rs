@@ -23,6 +23,12 @@ pub const GRASS_BLADES_PER_CLUMP: u32 = 11;
 pub const GRASS_LOD0_VERTICES_PER_BLADE: usize = 7;
 /// Vertices per grass blade at LOD1.
 pub const GRASS_LOD1_VERTICES_PER_BLADE: usize = 3;
+/// Default radiating fronds in a western sword-fern rosette.
+pub const SWORD_FERN_DEFAULT_FRONDS: u32 = 14;
+/// Default broadleaf sprays on a salal shrublet.
+pub const SALAL_DEFAULT_LEAVES: u32 = 18;
+/// Default wood-sorrel accents on a moss hummock.
+pub const MOSS_HUMMOCK_DEFAULT_OXALIS: u32 = 5;
 
 /// Botanical form generated for an opt-in geometric groundcover layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -37,6 +43,25 @@ pub enum MeadowForm {
     Wildflower,
     /// Fine arching sedge tuft with small seed heads.
     Sedge,
+    /// Western sword fern: radiating arching pinnate fronds.
+    #[serde(alias = "geometric_fern", alias = "fern")]
+    SwordFern,
+    /// Low evergreen salal / huckleberry shrublet with cupped oval leaves.
+    #[serde(alias = "geometric_salal")]
+    Salal,
+    /// Cushioned rainforest moss hummock with wood-sorrel accents.
+    #[serde(alias = "geometric_moss_hummock")]
+    MossHummock,
+}
+
+#[allow(non_upper_case_globals)]
+impl MeadowForm {
+    /// Plan-name compatibility alias for [`MeadowForm::SwordFern`].
+    pub const GeometricFern: Self = Self::SwordFern;
+    /// Plan-name compatibility alias for [`MeadowForm::Salal`].
+    pub const GeometricSalal: Self = Self::Salal;
+    /// Plan-name compatibility alias for [`MeadowForm::MossHummock`].
+    pub const GeometricMossHummock: Self = Self::MossHummock;
 }
 
 /// Opt-in geometric meadow settings on a groundcover layer.
@@ -63,6 +88,15 @@ pub struct GeometricMeadowConfig {
     /// Feathery plume tiers per culm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plume_layers: Option<u32>,
+    /// Radiating fronds per sword-fern rosette (10..=16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frond_count: Option<u32>,
+    /// Broadleaf sprays per salal shrublet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_count: Option<u32>,
+    /// Wood-sorrel / oxalis accents per moss hummock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oxalis_count: Option<u32>,
     /// Optional deterministic seed offset.
     #[serde(default)]
     pub seed_offset: u64,
@@ -78,6 +112,9 @@ impl Default for GeometricMeadowConfig {
             petal_count: None,
             plume_culms: None,
             plume_layers: None,
+            frond_count: None,
+            leaf_count: None,
+            oxalis_count: None,
             seed_offset: 0,
         }
     }
@@ -117,6 +154,21 @@ impl GeometricMeadowConfig {
         {
             return Err(format!("{prefix}.plume_layers must be in 1..=8"));
         }
+        if let Some(v) = self.frond_count
+            && !(10..=16).contains(&v)
+        {
+            return Err(format!("{prefix}.frond_count must be in 10..=16"));
+        }
+        if let Some(v) = self.leaf_count
+            && !(4..=48).contains(&v)
+        {
+            return Err(format!("{prefix}.leaf_count must be in 4..=48"));
+        }
+        if let Some(v) = self.oxalis_count
+            && !(1..=12).contains(&v)
+        {
+            return Err(format!("{prefix}.oxalis_count must be in 1..=12"));
+        }
         Ok(())
     }
 }
@@ -142,6 +194,9 @@ pub fn generate_geometric_prototype(
             MeadowForm::Pampas => "susuki_pampas",
             MeadowForm::Wildflower => "meadow_wildflower",
             MeadowForm::Sedge => "meadow_sedge",
+            MeadowForm::SwordFern => "sword_fern",
+            MeadowForm::Salal => "salal",
+            MeadowForm::MossHummock => "moss_hummock",
         }
         .to_string()
     } else {
@@ -215,6 +270,57 @@ pub fn generate_geometric_prototype(
                 index: 2,
                 name: "LOD2".to_string(),
                 mesh: build_sedge_clump(layer, config, seed, 2),
+            },
+        ],
+        MeadowForm::SwordFern => vec![
+            GroundcoverPrototypeLod {
+                index: 0,
+                name: "LOD0".to_string(),
+                mesh: build_sword_fern(layer, config, seed, 0),
+            },
+            GroundcoverPrototypeLod {
+                index: 1,
+                name: "LOD1".to_string(),
+                mesh: build_sword_fern(layer, config, seed, 1),
+            },
+            GroundcoverPrototypeLod {
+                index: 2,
+                name: "LOD2".to_string(),
+                mesh: build_sword_fern(layer, config, seed, 2),
+            },
+        ],
+        MeadowForm::Salal => vec![
+            GroundcoverPrototypeLod {
+                index: 0,
+                name: "LOD0".to_string(),
+                mesh: build_salal(layer, config, seed, 0),
+            },
+            GroundcoverPrototypeLod {
+                index: 1,
+                name: "LOD1".to_string(),
+                mesh: build_salal(layer, config, seed, 1),
+            },
+            GroundcoverPrototypeLod {
+                index: 2,
+                name: "LOD2".to_string(),
+                mesh: build_salal(layer, config, seed, 2),
+            },
+        ],
+        MeadowForm::MossHummock => vec![
+            GroundcoverPrototypeLod {
+                index: 0,
+                name: "LOD0".to_string(),
+                mesh: build_moss_hummock(layer, config, seed, 0),
+            },
+            GroundcoverPrototypeLod {
+                index: 1,
+                name: "LOD1".to_string(),
+                mesh: build_moss_hummock(layer, config, seed, 1),
+            },
+            GroundcoverPrototypeLod {
+                index: 2,
+                name: "LOD2".to_string(),
+                mesh: build_moss_hummock(layer, config, seed, 2),
             },
         ],
     };
@@ -495,6 +601,572 @@ pub fn build_sedge_clump(
         if blade % 3 == 0 {
             let tip = curve_point(base, yaw, height, curl, 1.0);
             append_seed_head(&mut mesh, tip, yaw, base_width * 0.8, phase, variation);
+        }
+    }
+    finish_geometric_mesh(mesh)
+}
+
+/// Western sword fern: a radiating rosette of arching pinnate fronds.
+pub fn build_sword_fern(
+    layer: &GroundcoverLayer,
+    config: &GeometricMeadowConfig,
+    seed: u64,
+    lod_index: u32,
+) -> Mesh {
+    let fronds = config
+        .frond_count
+        .or(config.blade_count)
+        .unwrap_or(SWORD_FERN_DEFAULT_FRONDS)
+        .clamp(10, 16);
+    let lod_fronds = match lod_index {
+        0 => fronds,
+        1 => fronds.div_ceil(2).max(5),
+        _ => 3,
+    };
+    let leaflet_pairs = match lod_index {
+        0 => 6,
+        1 => 4,
+        _ => 2,
+    };
+    let rachis_segments = match lod_index {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let mut rng = Rng::from_seed(seed ^ 0x7377_6f72_6466_6572 ^ ((lod_index as u64 + 1) << 8));
+    let mut mesh = Mesh::new();
+    let base_height = layer.height.clamp(0.30, 1.10);
+    let leaf_width = layer.width.clamp(0.045, 0.20);
+    for frond in 0..lod_fronds {
+        let angle = (frond as f32 / lod_fronds.max(1) as f32) * TAU + rng.range(-0.18, 0.18);
+        let radial = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let side = Vec3::new(-radial.z, 0.0, radial.x);
+        let length = base_height * rng.range(0.76, 1.12);
+        let phase = rng.range(0.0, TAU);
+        let variation = rng.next_f32();
+        let base = radial * rng.range(0.0, 0.025);
+        append_fern_rachis(
+            &mut mesh,
+            base,
+            radial,
+            length,
+            rachis_segments,
+            phase,
+            variation,
+        );
+        for pair in 0..leaflet_pairs {
+            let t = 0.10 + 0.84 * (pair as f32 + 1.0) / (leaflet_pairs as f32 + 1.0);
+            let node = fern_rachis_point(base, radial, length, t);
+            let next = fern_rachis_point(base, radial, length, (t + 0.02).min(1.0));
+            let tangent = (next - node).normalize_or_zero();
+            let leaflet_len = length * 0.18 * (1.0 - t * 0.55);
+            let leaflet_w = leaf_width * (0.52 + 0.20 * (1.0 - t));
+            for hand in [-1.0_f32, 1.0] {
+                let dir = (radial * 0.76 + tangent * 0.34 + side * (hand * 0.70) + Vec3::Y * 0.12)
+                    .normalize_or_zero();
+                let face =
+                    (Vec3::Y * 0.88 - radial * 0.20 + side * hand * 0.12).normalize_or_zero();
+                append_fern_leaflet(
+                    &mut mesh,
+                    node,
+                    dir,
+                    face,
+                    leaflet_len * rng.range(0.90, 1.08),
+                    leaflet_w,
+                    phase,
+                    variation,
+                    (t * 0.72).clamp(0.0, 1.0),
+                    (t * 0.72 + 0.28).clamp(0.0, 1.0),
+                );
+            }
+        }
+        let tip = fern_rachis_point(base, radial, length, 1.0);
+        append_fern_leaflet(
+            &mut mesh,
+            tip,
+            (radial * 0.55 + Vec3::Y * 0.72).normalize_or_zero(),
+            Vec3::Y,
+            length * 0.13,
+            leaf_width * 0.42,
+            phase,
+            variation,
+            0.78,
+            0.98,
+        );
+    }
+    finish_geometric_mesh(mesh)
+}
+
+fn fern_rachis_point(base: Vec3, radial: Vec3, length: f32, t: f32) -> Vec3 {
+    let t = t.clamp(0.0, 1.0);
+    let reach = length * (0.78 * t + 0.24 * t * t);
+    let lift = length * (0.90 * t - 0.58 * t * t);
+    base + radial * reach + Vec3::Y * lift
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_fern_rachis(
+    mesh: &mut Mesh,
+    base: Vec3,
+    radial: Vec3,
+    length: f32,
+    segments: u32,
+    phase: f32,
+    variation: f32,
+) {
+    let side = Vec3::new(-radial.z, 0.0, radial.x);
+    for segment in 0..segments {
+        let t0 = segment as f32 / segments as f32;
+        let t1 = (segment + 1) as f32 / segments as f32;
+        let p0 = fern_rachis_point(base, radial, length, t0);
+        let p1 = fern_rachis_point(base, radial, length, t1);
+        let w0 = 0.006 * (1.0 - t0 * 0.6);
+        let w1 = 0.006 * (1.0 - t1 * 0.6);
+        let start = mesh.vertices.len() as u32;
+        for (position, t, half_width) in [(p0, t0, w0), (p1, t1, w1)] {
+            let color_t = lerp(0.03, 0.78, t);
+            let stiffness = (1.0 - t).clamp(0.0, 1.0);
+            push_vertex(
+                mesh,
+                position - side * half_width,
+                (Vec3::Y * 0.85 - side * 0.30).normalize_or_zero(),
+                Vec2::new(0.0, t),
+                phase,
+                length,
+                variation,
+                color_t,
+                stiffness,
+            );
+            push_vertex(
+                mesh,
+                position + side * half_width,
+                (Vec3::Y * 0.85 + side * 0.30).normalize_or_zero(),
+                Vec2::new(1.0, t),
+                phase,
+                length,
+                variation,
+                color_t,
+                stiffness,
+            );
+        }
+        mesh.indices
+            .extend_from_slice(&[start, start + 1, start + 3, start, start + 3, start + 2]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_fern_leaflet(
+    mesh: &mut Mesh,
+    root: Vec3,
+    dir: Vec3,
+    face: Vec3,
+    length: f32,
+    width: f32,
+    phase: f32,
+    variation: f32,
+    color_t0: f32,
+    color_t1: f32,
+) {
+    let dir = dir.normalize_or_zero();
+    let mut face = face.normalize_or_zero();
+    let mut side = dir.cross(face).normalize_or_zero();
+    if side.length_squared() < 1.0e-6 {
+        side = dir.cross(Vec3::Y).normalize_or_zero();
+    }
+    if face.length_squared() < 1.0e-6 {
+        face = Vec3::Y;
+    }
+    let left_t = 0.34 + 0.10 * variation;
+    let right_t = 0.44 - 0.08 * variation;
+    let left = root + dir * (length * left_t) + side * width * 0.58 + face * width * 0.10;
+    let right = root + dir * (length * right_t) - side * width * 0.58 + face * width * 0.10;
+    let tip = root + dir * length + face * width * 0.22;
+    let start = mesh.vertices.len() as u32;
+    let normal = (face * 0.90 - dir * 0.18).normalize_or_zero();
+    for (position, color_t, uv) in [
+        (root, color_t0, Vec2::new(0.5, 0.0)),
+        (left, lerp(color_t0, color_t1, 0.45), Vec2::new(0.0, 0.45)),
+        (tip, color_t1, Vec2::new(0.5, 1.0)),
+        (right, lerp(color_t0, color_t1, 0.45), Vec2::new(1.0, 0.45)),
+    ] {
+        push_vertex(
+            mesh,
+            position,
+            (normal + side * (uv.x - 0.5) * 0.30).normalize_or_zero(),
+            uv,
+            phase,
+            length,
+            variation,
+            color_t,
+            0.08,
+        );
+    }
+    mesh.indices
+        .extend_from_slice(&[start, start + 1, start + 2, start, start + 2, start + 3]);
+}
+
+/// Low evergreen salal / huckleberry shrublet with cupped glossy oval leaves.
+pub fn build_salal(
+    layer: &GroundcoverLayer,
+    config: &GeometricMeadowConfig,
+    seed: u64,
+    lod_index: u32,
+) -> Mesh {
+    let stem_count = match lod_index {
+        0 => 5,
+        1 => 3,
+        _ => 2,
+    };
+    let total_leaves = config
+        .leaf_count
+        .unwrap_or(SALAL_DEFAULT_LEAVES)
+        .clamp(4, 48);
+    let leaf_total = match lod_index {
+        0 => total_leaves,
+        1 => total_leaves.div_ceil(2).max(3),
+        _ => 2,
+    };
+    let stem_segments = match lod_index {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let mut rng = Rng::from_seed(seed ^ 0x7361_6c61_6c00_0000 ^ ((lod_index as u64 + 1) << 8));
+    let mut mesh = Mesh::new();
+    let base_height = layer.height.clamp(0.35, 0.75);
+    let mut stems = Vec::new();
+    for stem_index in 0..stem_count {
+        let angle = (stem_index as f32 / stem_count as f32) * TAU + rng.range(-0.40, 0.40);
+        let radius = rng.range(0.0, 0.045);
+        let base = Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
+        let yaw = angle + rng.range(-0.55, 0.55);
+        let height = (base_height * rng.range(0.72, 1.0)).clamp(0.28, 0.75);
+        let curl = rng.range(0.16, 0.42);
+        let phase = rng.range(0.0, TAU);
+        let variation = rng.next_f32();
+        append_stem(
+            &mut mesh,
+            base,
+            yaw,
+            height,
+            0.009,
+            curl,
+            phase,
+            variation,
+            5,
+            stem_segments,
+            0.02,
+            0.28,
+        );
+        stems.push((base, yaw, height, curl, phase, variation));
+    }
+    for leaf in 0..leaf_total {
+        let (base, yaw, height, curl, phase, variation) =
+            stems[(leaf as usize * stems.len()) / leaf_total.max(1) as usize % stems.len()];
+        let t = 0.22 + 0.68 * ((leaf % 4) as f32 / 3.0).clamp(0.0, 1.0);
+        let node = curve_point(base, yaw, height, curl, t);
+        let radial_angle = yaw + (leaf as f32 * 2.399_963_2) + rng.range(-0.35, 0.35);
+        let radial = Vec3::new(radial_angle.sin(), 0.0, radial_angle.cos());
+        let dir = (radial * 0.82 + Vec3::Y * 0.52).normalize_or_zero();
+        let leaf_len = (height * rng.range(0.20, 0.30)).clamp(0.075, 0.20);
+        let leaf_width = leaf_len * rng.range(0.60, 0.80);
+        let new_growth = leaf % 5 == 4;
+        append_cupped_leaf(
+            &mut mesh,
+            node,
+            dir,
+            leaf_len,
+            leaf_width,
+            phase,
+            variation,
+            if new_growth { 0.18 } else { 0.10 },
+            if new_growth { 0.98 } else { 0.76 },
+        );
+    }
+    let berry_count = match lod_index {
+        0 => 3,
+        1 => 1,
+        _ => 0,
+    };
+    for berry in 0..berry_count {
+        let (base, yaw, height, curl, phase, variation) = stems[berry % stems.len()];
+        let t = 0.72 + 0.08 * (berry % 2) as f32;
+        let center = curve_point(base, yaw, height, curl, t)
+            + Vec3::new(rng.range(-0.03, 0.03), 0.02, rng.range(-0.03, 0.03));
+        append_berry(
+            &mut mesh,
+            center,
+            (0.018 + height * 0.014).clamp(0.018, 0.030),
+            phase,
+            variation,
+        );
+    }
+    finish_geometric_mesh(mesh)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_cupped_leaf(
+    mesh: &mut Mesh,
+    base: Vec3,
+    dir: Vec3,
+    length: f32,
+    width: f32,
+    phase: f32,
+    variation: f32,
+    color_t0: f32,
+    color_t1: f32,
+) {
+    let dir = dir.normalize_or_zero();
+    let mut side = dir.cross(Vec3::Y).normalize_or_zero();
+    if side.length_squared() < 1.0e-6 {
+        side = Vec3::X;
+    }
+    let face = side.cross(dir).normalize_or_zero();
+    let rows = [0.0_f32, 0.45, 0.80];
+    let width_scale = [0.20_f32, 0.50, 0.32];
+    let cup = width * 0.20;
+    let start = mesh.vertices.len() as u32;
+    for (row, &t) in rows.iter().enumerate() {
+        let center = base + dir * (length * t) + face * cup * (1.0 - t);
+        let half_width = width * width_scale[row];
+        let color_t = lerp(color_t0, color_t1, t);
+        let stiffness = (1.0 - t).clamp(0.0, 1.0) * 0.25;
+        for (across, normal_side) in [(-1.0_f32, -0.38_f32), (0.0, 0.0), (1.0, 0.38)] {
+            let position = if across == 0.0 {
+                center
+            } else {
+                center + side * (across * half_width) - face * cup * 0.35
+            };
+            let normal = (face + side * normal_side + Vec3::Y * 0.18).normalize_or_zero();
+            push_vertex(
+                mesh,
+                position,
+                normal,
+                Vec2::new((across + 1.0) * 0.5, t),
+                phase,
+                length,
+                variation,
+                color_t,
+                stiffness,
+            );
+        }
+    }
+    let tip_index = start + 9;
+    push_vertex(
+        mesh,
+        base + dir * length + face * cup * 0.30,
+        (face + Vec3::Y * 0.22).normalize_or_zero(),
+        Vec2::new(0.5, 1.0),
+        phase,
+        length,
+        variation,
+        color_t1,
+        0.0,
+    );
+    for row in 0..2u32 {
+        let a = start + row * 3;
+        let b = a + 3;
+        mesh.indices.extend_from_slice(&[
+            a,
+            a + 1,
+            b + 1,
+            a,
+            b + 1,
+            b,
+            a + 1,
+            a + 2,
+            b + 2,
+            a + 1,
+            b + 2,
+            b + 1,
+        ]);
+    }
+    let last = start + 6;
+    mesh.indices
+        .extend_from_slice(&[last, last + 1, tip_index, last + 1, last + 2, tip_index]);
+}
+
+fn append_berry(mesh: &mut Mesh, center: Vec3, radius: f32, phase: f32, variation: f32) {
+    let start = mesh.vertices.len() as u32;
+    let points = [
+        Vec3::Y * radius,
+        Vec3::X * radius,
+        Vec3::Z * radius,
+        -Vec3::X * radius,
+        -Vec3::Z * radius,
+        -Vec3::Y * radius,
+    ];
+    for (index, offset) in points.iter().enumerate() {
+        push_vertex(
+            mesh,
+            center + *offset,
+            offset.normalize_or_zero(),
+            Vec2::new(index as f32 / 6.0, 0.5),
+            phase,
+            radius,
+            variation,
+            0.90,
+            0.05,
+        );
+    }
+    let faces = [
+        [0, 1, 2],
+        [0, 2, 3],
+        [0, 3, 4],
+        [0, 4, 1],
+        [5, 2, 1],
+        [5, 3, 2],
+        [5, 4, 3],
+        [5, 1, 4],
+    ];
+    for face in faces {
+        mesh.indices
+            .extend_from_slice(&[start + face[0], start + face[1], start + face[2]]);
+    }
+}
+
+/// Cushioned rainforest moss hummock with trifoliate wood-sorrel and blossoms.
+pub fn build_moss_hummock(
+    layer: &GroundcoverLayer,
+    config: &GeometricMeadowConfig,
+    seed: u64,
+    lod_index: u32,
+) -> Mesh {
+    let (rings, segments) = match lod_index {
+        0 => (4, 12),
+        1 => (3, 8),
+        _ => (2, 6),
+    };
+    let mut rng = Rng::from_seed(seed ^ 0x6d6f_7373_6875_6d6d ^ ((lod_index as u64 + 1) << 8));
+    let mut mesh = Mesh::new();
+    let radius = layer.width.max(0.20);
+    let height = layer.height.clamp(0.06, 0.35);
+    let mound_height = |r: f32, angle: f32| {
+        let f = (r / radius).clamp(0.0, 1.0);
+        let undulation = 1.0 + 0.08 * (angle * 3.0 + seed as f32 * 0.01).sin();
+        height * (1.0 - f.powf(1.6)) * undulation
+    };
+    let center_index = mesh.vertices.len() as u32;
+    push_vertex(
+        &mut mesh,
+        Vec3::new(0.0, height, 0.0),
+        Vec3::Y,
+        Vec2::new(0.5, 0.5),
+        0.0,
+        height,
+        0.0,
+        0.62,
+        1.0,
+    );
+    for ring in 1..=rings {
+        let f = ring as f32 / rings as f32;
+        for segment in 0..segments {
+            let angle = (segment as f32 / segments as f32) * TAU;
+            let r = radius * f;
+            let y = mound_height(r, angle);
+            let normal =
+                Vec3::new(angle.cos() * f * 0.65, 1.0, angle.sin() * f * 0.65).normalize_or_zero();
+            push_vertex(
+                &mut mesh,
+                Vec3::new(angle.cos() * r, y, angle.sin() * r),
+                normal,
+                Vec2::new(f, segment as f32 / segments as f32),
+                0.0,
+                height,
+                f,
+                lerp(0.12, 0.62, 1.0 - f),
+                (1.0 - f).clamp(0.0, 1.0),
+            );
+        }
+    }
+    for segment in 0..segments {
+        let next = (segment + 1) % segments;
+        mesh.indices.extend_from_slice(&[
+            center_index,
+            center_index + 1 + segment,
+            center_index + 1 + next,
+        ]);
+    }
+    for ring in 0..rings - 1 {
+        let inner = center_index + 1 + ring * segments;
+        let outer = inner + segments;
+        for segment in 0..segments {
+            let next = (segment + 1) % segments;
+            mesh.indices.extend_from_slice(&[
+                inner + segment,
+                outer + segment,
+                outer + next,
+                inner + segment,
+                outer + next,
+                inner + next,
+            ]);
+        }
+    }
+
+    let oxalis_total = config
+        .oxalis_count
+        .unwrap_or(MOSS_HUMMOCK_DEFAULT_OXALIS)
+        .clamp(1, 12);
+    let oxalis_count = match lod_index {
+        0 => oxalis_total,
+        1 => oxalis_total.div_ceil(2).max(1),
+        _ => 1,
+    };
+    let blossom_total = config.flower_count.unwrap_or(3).clamp(1, 5);
+    let blossom_count = match lod_index {
+        0 => blossom_total,
+        1 => 1,
+        _ => 0,
+    };
+    for accent in 0..oxalis_count {
+        let angle = rng.range(0.0, TAU);
+        let r = radius * rng.range(0.05, 0.66).sqrt();
+        let base = Vec3::new(angle.cos() * r, mound_height(r, angle), angle.sin() * r);
+        let stem_height = rng.range(0.06, 0.14);
+        let yaw = rng.range(0.0, TAU);
+        let phase = rng.range(0.0, TAU);
+        let variation = rng.next_f32();
+        append_stem(
+            &mut mesh,
+            base,
+            yaw,
+            stem_height,
+            0.0025,
+            0.08,
+            phase,
+            variation,
+            3,
+            2,
+            0.22,
+            0.68,
+        );
+        let crown = curve_point(base, yaw, stem_height, 0.08, 1.0);
+        for leaflet in 0..3 {
+            let leaf_angle = yaw + leaflet as f32 * TAU / 3.0 + rng.range(-0.20, 0.20);
+            let dir = Vec3::new(leaf_angle.sin(), 0.38, leaf_angle.cos()).normalize_or_zero();
+            append_cupped_leaf(
+                &mut mesh,
+                crown,
+                dir,
+                rng.range(0.032, 0.052),
+                rng.range(0.026, 0.042),
+                phase,
+                variation,
+                0.28,
+                0.92,
+            );
+        }
+        if accent < blossom_count {
+            append_flower_head(
+                &mut mesh,
+                crown + Vec3::Y * 0.018,
+                yaw,
+                0.022,
+                5,
+                false,
+                phase,
+                variation,
+            );
         }
     }
     finish_geometric_mesh(mesh)

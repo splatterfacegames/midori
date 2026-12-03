@@ -1,0 +1,145 @@
+# PNW Bigleaf Maple — gnarled moss-draped Acer macrophyllum from the Hoh
+# rainforest, with sprawling scaffold limbs and broad five-lobed leaf clouds.
+
+[species]
+name = "PNW Bigleaf Maple"
+scientific = "Acer macrophyllum"
+latin = "Acer macrophyllum"
+biome = "temperate_rainforest"
+tags = ["broadleaf", "deciduous", "maple", "pnw", "old_growth", "hero", "space_colonization"]
+
+[generator]
+family = "space_colonization"
+notes = "Gnarled spreading scaffold limbs with negative-space crown windows and heavy moss."
+
+[growth]
+attractor_count = 600
+influence_radius = 6.0
+kill_radius = 0.55
+step_length = 0.75
+phototropism = 0.34
+wind_vector = [0.72, 0.10, 0.38]
+wind_strength = 0.24
+gravitropism = 0.12
+pipe_model_exponent = 2.2
+gnarl_frequency = 1.55
+gnarl_amplitude = 0.28
+twig_density = 0.80
+root_buttress_count = 7
+root_buttress_flare = 1.55
+root_buttress_height = 1.40
+branch_collar_swell = 1.50
+crown_windows = [
+    { center = [1.65, 9.20, 0.45], radius = 0.95 },
+    { center = [-1.55, 10.40, -0.35], radius = 0.85 },
+    { center = [0.35, 12.10, 0.10], radius = 0.72 },
+]
+
+[trunk]
+height = 14.5
+height_variance = 0.08
+radius = 0.68
+taper = 0.72
+taper_profile = "exponential"
+curve = 28.0
+curve_variance = 10.0
+curve_back = 24.0
+segments = 18
+buttress = 1.35
+
+[crown]
+shape = "hemispherical"
+offset = 0.24
+density = 1.0
+width_ratio = 1.80
+
+[leaves]
+count = 3600
+min_level = 2
+size = 0.96
+size_variance = 0.22
+distribution = "both"
+geometry = "domed_bough"
+shape = "bigleaf_maple"
+up_influence = 0.36
+
+[canopy]
+normals = "canopy"
+normal_blend = 0.88
+up_bias = 0.30
+clump_weight = 0.82
+clump_level = 1
+crown_fill = 860
+shell = 0.24
+single_sided = false
+vertex_color = "tint_ao"
+tint_variation = 0.22
+hue_variation = 0.18
+ao_strength = 0.56
+sky_visibility = true
+sky_visibility_strength = 1.05
+roughness = 0.68
+
+[textures]
+bark_prompt = "Hoh rainforest bigleaf maple, thick grey-brown bark blanketed in emerald and chartreuse moss"
+leaf_prompt = "Acer macrophyllum huge five-lobed palmate leaves, luminous moss-green with yellow-green translucent undersides"
+resolution = 1024
+bark_style = "furrowed"
+leaf_shape = "bigleaf_maple"
+leaf_card = "cluster"
+bark_color = [0.28, 0.25, 0.21]
+leaf_color = [0.24, 0.44, 0.12]
+leaf_underside_color = [0.38, 0.56, 0.16]
+bough_baker = true
+bough_resolution = 1024
+bough_leaf_count = 36
+bough_seed = 43003
+bark_coating = true
+leaf_transmission = 0.62
+
+[materials]
+bark = "pnw_bigleaf_maple_bark"
+foliage = "pnw_bigleaf_maple_leaf"
+notes = "Sprawling Hoh maple with moss-blanketed scaffolds and huge five-lobed 3D-baked bough sprays."
+
+[lod]
+preset = "high_quality"
+
+[[lod.levels]]
+index = 0
+name = "Hero"
+target_triangles = 34000
+max_triangles = 44000
+branch_levels = 3
+leaf_geometry = "domed_bough"
+leaf_reduction = 1.0
+ring_resolution = [20, 12, 7, 4]
+screen_height = 0.5
+crown_impostor = false
+
+[[lod.levels]]
+index = 1
+name = "Medium"
+target_triangles = 12000
+max_triangles = 18000
+branch_levels = 2
+leaf_geometry = "domed_bough"
+leaf_reduction = 0.38
+ring_resolution = [12, 8, 5, 3]
+screen_height = 0.2
+crown_impostor = false
+
+[[lod.levels]]
+index = 2
+name = "Low"
+target_triangles = 2600
+max_triangles = 4000
+branch_levels = 1
+leaf_geometry = "billboard"
+leaf_reduction = 0.10
+ring_resolution = [8, 5, 3, 2]
+screen_height = 0.05
+crown_impostor = false
+
+[platform]
+target = "modern_pc"
