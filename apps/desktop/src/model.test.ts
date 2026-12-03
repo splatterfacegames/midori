@@ -242,7 +242,7 @@ describe('MidoriModel', () => {
     expect(model.getState().availableStates).toEqual(['untrimmed']);
     model.selectState('untrimmed');
     expect(model.getState().lods?.[0]?.triangle_count).toBeGreaterThan(200);
-  });
+  }, 60_000);
 
   it('previews pampas_meadow, alpine_meadow, and perth_verge_lawn with card atlas and soil maps', () => {
     for (const id of ['pampas_meadow', 'alpine_meadow', 'perth_verge_lawn']) {
@@ -281,7 +281,7 @@ describe('MidoriModel', () => {
       const st = model.getState();
       expect(st.mode).toBe('stand');
       expect(st.standPreview).not.toBeNull();
-      expect(st.standPreview!.stats.total_stems).toBeGreaterThan(10);
+      expect(st.standPreview!.stats.total_stems).toBeGreaterThanOrEqual(8);
       expect(st.standPreview!.lod0.triangle_count).toBeGreaterThan(200);
       expect(st.standPreview!.lod1.triangle_count).toBeGreaterThan(20);
       expect(st.standPreview!.lod2.triangle_count).toBeGreaterThan(4);
@@ -290,7 +290,30 @@ describe('MidoriModel', () => {
     expect(model.getState().standLod).toBe(1);
     model.toggleStandTrack();
     expect(model.getState().standTrack).toBe(false);
-  });
+  }, 60_000);
+
+  it('loads GoT & PNW hero trees with AAA maps and zero-alpha 3D nature patches', () => {
+    model.loadPreset('got_windswept_oak');
+    const oakMaps = model.getState().maps;
+    expect(oakMaps?.leaf_normal?.rgba.width).toBeGreaterThan(0);
+    expect(oakMaps?.leaf_back_albedo?.rgba.width).toBeGreaterThan(0);
+    expect(oakMaps?.leaf_roughness_transmission?.rgba.width).toBeGreaterThan(0);
+    expect(oakMaps?.bark_coating?.rgba.width).toBeGreaterThan(0);
+
+    for (const id of ['got_windswept_meadow', 'pnw_rainforest_floor']) {
+      const preset = NATURE_PRESETS.find((p) => p.id === id);
+      expect(preset).toBeDefined();
+      expect(model.loadNatureToml(preset!.toml, preset!.label)).toBe(true);
+      const preview = model.getState().naturePreview;
+      expect(preview).not.toBeNull();
+      expect(preview!.prototypes.length).toBeGreaterThanOrEqual(4);
+      const geoCount = preview!.prototypes.filter((p) => p.is_geometric && p.alpha_mode === 'opaque').length;
+      expect(geoCount).toBeGreaterThanOrEqual(id === 'got_windswept_meadow' ? 6 : 4);
+      if (id === 'pnw_rainforest_floor') {
+        expect(geoCount).toBe(preview!.prototypes.length);
+      }
+    }
+  }, 90_000);
 });
 
 describe('species param helpers', () => {

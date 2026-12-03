@@ -50,7 +50,9 @@ export class MidoriGenerator {
     /**
      * Generate the species' material maps.
      *
-     * Returns `{ bark_albedo, bark_normal, leaf_card }`, each a
+     * Returns `{ bark_albedo, bark_normal, leaf_card }` plus the opt-in
+     * `leaf_normal`, `leaf_back_albedo`, `leaf_roughness_transmission`, and
+     * `bark_coating` maps whenever the species bakes them. Each is a
      * `GeneratedMap`: `png` carries PNG bytes for blob URLs and file
      * inspection; `rgba` carries the same image as `{ data, width, height }`
      * raw RGBA8 (top row first — the glTF/`TextureSource` V convention) for

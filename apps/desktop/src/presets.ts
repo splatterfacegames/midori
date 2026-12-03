@@ -90,12 +90,12 @@ export interface SpeciesPreset {
 }
 
 export const PRESETS: SpeciesPreset[] = [
+  { id: 'oak', label: 'Oak', toml: oakToml, group: 'trees' },
   { id: 'got_windswept_oak', label: 'GoT Windswept Oak', toml: gotWindsweptOakToml, group: 'trees' },
   { id: 'got_crimson_maple', label: 'GoT Crimson Maple', toml: gotCrimsonMapleToml, group: 'trees' },
   { id: 'pnw_douglas_fir', label: 'PNW Douglas Fir', toml: pnwDouglasFirToml, group: 'trees' },
   { id: 'pnw_western_red_cedar', label: 'PNW Western Red Cedar', toml: pnwWesternRedCedarToml, group: 'trees' },
   { id: 'pnw_bigleaf_maple', label: 'PNW Bigleaf Maple', toml: pnwBigleafMapleToml, group: 'trees' },
-  { id: 'oak', label: 'Oak', toml: oakToml, group: 'trees' },
   { id: 'linden', label: 'Parisian linden', toml: lindenToml, group: 'trees' },
   { id: 'japanese_maple', label: 'Japanese maple', toml: japaneseMapleToml, group: 'trees' },
   { id: 'ginkgo', label: 'Golden ginkgo', toml: ginkgoToml, group: 'trees' },

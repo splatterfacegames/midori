@@ -67,6 +67,8 @@ export interface MaterialMaps {
   upper_bark_albedo?: GeneratedMap;
   upper_bark_normal?: GeneratedMap;
   organ_albedo?: GeneratedMap;
+  /** 3D-baked tangent-space normal map for hero bough sprays (Step 2). */
+  leaf_normal?: GeneratedMap;
   /** Discolorous underside leaf albedo (Step 2 3D bough baker). */
   leaf_back_albedo?: GeneratedMap;
   /** Packed botanical leaf optics: R=cuticle roughness, G=SSS transmission/thickness, B=micro-AO, A=alpha. */
@@ -207,6 +209,10 @@ export class Generator {
     if (maps.upper_bark_albedo) normalizeMap(maps.upper_bark_albedo);
     if (maps.upper_bark_normal) normalizeMap(maps.upper_bark_normal);
     if (maps.organ_albedo) normalizeMap(maps.organ_albedo);
+    if (maps.leaf_normal) normalizeMap(maps.leaf_normal);
+    if (maps.leaf_back_albedo) normalizeMap(maps.leaf_back_albedo);
+    if (maps.leaf_roughness_transmission) normalizeMap(maps.leaf_roughness_transmission);
+    if (maps.bark_coating) normalizeMap(maps.bark_coating);
     return maps;
   }
 
@@ -230,6 +236,8 @@ export interface NaturePrototype {
   name: string;
   kind: string;
   uses_card_atlas?: boolean;
+  is_geometric?: boolean;
+  alpha_mode?: string;
   color_base?: string;
   color_tip?: string;
   lods: NatureMesh[];

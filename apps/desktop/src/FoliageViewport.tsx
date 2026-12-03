@@ -1439,6 +1439,10 @@ export function FoliageViewport({
           if (mapSource) {
             leafMat.map = createDataTexture(mapSource, true, false, maxAniso);
           }
+          if (!opaqueFoliage && !isImpostor && !isOrgan && maps?.leaf_normal?.rgba) {
+            leafMat.normalMap = createDataTexture(maps.leaf_normal.rgba, false, false, maxAniso);
+            leafMat.normalScale = new THREE.Vector2(0.55, 0.55);
+          }
 
           const leafOpticsTex =
             !opaqueFoliage && !isImpostor && maps?.leaf_roughness_transmission
@@ -1989,7 +1993,12 @@ export function FoliageViewport({
       geo.setAttribute('aFoliageData', new THREE.BufferAttribute(foliageData, 4));
       geo.setIndex(new THREE.BufferAttribute(pIdx, 1));
 
-      const useAtlas = Boolean(proto?.uses_card_atlas && naturePreview.card_atlas);
+      const useAtlas = Boolean(
+        !proto?.is_geometric &&
+          proto?.alpha_mode?.toLowerCase() !== 'opaque' &&
+          proto?.uses_card_atlas &&
+          naturePreview.card_atlas,
+      );
       const kind = set.kind;
       const isRigid = kind === 'rock' || kind === 'log' || kind === 'litter';
       const baseHex = proto?.color_base ?? '#2f451c';

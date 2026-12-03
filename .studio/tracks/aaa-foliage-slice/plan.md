@@ -137,7 +137,7 @@
 ### Step 4 — GoT & PNW Lookdev Renderer Upgrade & Visual Sign-Off
 - **Lane:** `visual`
 - **Surface:** `agy` (`dispatch-visual`)
-- **Status:** `[ ]`
+- **Status:** `[x]` (`73efb8f` Step 4A, `0321afb` PNW Mist mood, + Step 4B final WASM/viewport sign-off)
 - **Allowed Files:**
   - `apps/desktop/src/FoliageViewport.tsx`
   - `apps/desktop/src/engine.ts`
