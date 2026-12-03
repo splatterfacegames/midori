@@ -67,6 +67,12 @@ export interface MaterialMaps {
   upper_bark_albedo?: GeneratedMap;
   upper_bark_normal?: GeneratedMap;
   organ_albedo?: GeneratedMap;
+  /** Discolorous underside leaf albedo (Step 2 3D bough baker). */
+  leaf_back_albedo?: GeneratedMap;
+  /** Packed botanical leaf optics: R=cuticle roughness, G=SSS transmission/thickness, B=micro-AO, A=alpha. */
+  leaf_roughness_transmission?: GeneratedMap;
+  /** Layered bark weathering/coating mask (R=moss, G=lichen, B=base dirt). */
+  bark_coating?: GeneratedMap;
 }
 
 export interface TreeStats {

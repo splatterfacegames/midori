@@ -11,8 +11,13 @@ import type {
   ScatterInstance,
   StandPreview,
 } from './engine';
+import {
+  LOOKDEV_COMMON_GLSL,
+  SKY_DOME_FRAGMENT_SHADER,
+  SKY_DOME_VERTEX_SHADER,
+} from './lookdevShaders';
 
-export type LightingMood = 'golden' | 'day' | 'mist';
+export type LightingMood = 'tsushima' | 'golden' | 'day' | 'mist';
 export type CameraAnglePreset = 'hero' | 'overview';
 
 interface MoodConfig {
@@ -33,10 +38,40 @@ interface MoodConfig {
   fogDensity: number;
   sssColor: string;
   sssIntensity: number;
+  skyShadowTint: string;
+  cloudOpacity: number;
+  cloudShadowStrength: number;
+  mistDensity: number;
+  mistHeightFalloff: number;
   exposure: number;
 }
 
 const MOODS: Record<LightingMood, MoodConfig> = {
+  tsushima: {
+    label: 'Tsushima',
+    sunAzimuthDeg: 132,
+    sunElevationDeg: 15,
+    sunColor: '#ffbe76',
+    sunIntensity: 3.65,
+    hemiSky: '#7ea8dc',
+    hemiGround: '#4a3d2b',
+    hemiIntensity: 1.25,
+    fillColor: '#6d96c8',
+    fillIntensity: 0.68,
+    zenithColor: '#1b3e7b',
+    horizonColor: '#ebb986',
+    groundHorizonColor: '#4c432f',
+    fogColor: '#e2b688',
+    fogDensity: 0.0046,
+    sssColor: '#ffad44',
+    sssIntensity: 0.92,
+    skyShadowTint: '#2a4166',
+    cloudOpacity: 0.72,
+    cloudShadowStrength: 0.42,
+    mistDensity: 0.0054,
+    mistHeightFalloff: 0.14,
+    exposure: 1.08,
+  },
   golden: {
     label: 'Golden',
     sunAzimuthDeg: 136,
@@ -52,10 +87,15 @@ const MOODS: Record<LightingMood, MoodConfig> = {
     horizonColor: '#e8bf8e',
     groundHorizonColor: '#69583c',
     fogColor: '#deb98e',
-    fogDensity: 0.0062,
+    fogDensity: 0.0052,
     sssColor: '#ffbc63',
-    sssIntensity: 0.72,
-    exposure: 1.12,
+    sssIntensity: 0.76,
+    skyShadowTint: '#324d73',
+    cloudOpacity: 0.56,
+    cloudShadowStrength: 0.34,
+    mistDensity: 0.0042,
+    mistHeightFalloff: 0.12,
+    exposure: 1.06,
   },
   day: {
     label: 'Day',
@@ -72,10 +112,15 @@ const MOODS: Record<LightingMood, MoodConfig> = {
     horizonColor: '#cbe0f2',
     groundHorizonColor: '#3b442d',
     fogColor: '#c6dced',
-    fogDensity: 0.005,
+    fogDensity: 0.0042,
     sssColor: '#ffe89c',
-    sssIntensity: 0.48,
-    exposure: 1.04,
+    sssIntensity: 0.52,
+    skyShadowTint: '#3a597c',
+    cloudOpacity: 0.48,
+    cloudShadowStrength: 0.28,
+    mistDensity: 0.0032,
+    mistHeightFalloff: 0.10,
+    exposure: 1.02,
   },
   mist: {
     label: 'Mist',
@@ -92,10 +137,15 @@ const MOODS: Record<LightingMood, MoodConfig> = {
     horizonColor: '#d7dedc',
     groundHorizonColor: '#364037',
     fogColor: '#ced7d5',
-    fogDensity: 0.019,
+    fogDensity: 0.014,
     sssColor: '#ffd99e',
-    sssIntensity: 0.45,
-    exposure: 1.06,
+    sssIntensity: 0.48,
+    skyShadowTint: '#485c66',
+    cloudOpacity: 0.85,
+    cloudShadowStrength: 0.24,
+    mistDensity: 0.015,
+    mistHeightFalloff: 0.09,
+    exposure: 1.04,
   },
 };
 
@@ -225,7 +275,13 @@ function createPedestalTexture(maxAnisotropy: number): THREE.DataTexture {
   return createDataTexture({ data, width: res, height: res }, true, false, maxAnisotropy);
 }
 
-function createSkyDome(sunDir: THREE.Vector3, mood: MoodConfig): {
+function createSkyDome(
+  sunDir: THREE.Vector3,
+  mood: MoodConfig,
+  uTime: { value: number },
+  uWindDir: { value: THREE.Vector2 },
+  uCloudOpacity: { value: number },
+): {
   mesh: THREE.Mesh;
   uniforms: {
     uZenithColor: { value: THREE.Color };
@@ -233,6 +289,9 @@ function createSkyDome(sunDir: THREE.Vector3, mood: MoodConfig): {
     uGroundColor: { value: THREE.Color };
     uSunColor: { value: THREE.Color };
     uSunDir: { value: THREE.Vector3 };
+    uTime: { value: number };
+    uWindDir: { value: THREE.Vector2 };
+    uCloudOpacity: { value: number };
   };
 } {
   const uniforms = {
@@ -241,47 +300,191 @@ function createSkyDome(sunDir: THREE.Vector3, mood: MoodConfig): {
     uGroundColor: { value: new THREE.Color(mood.groundHorizonColor) },
     uSunColor: { value: new THREE.Color(mood.sunColor) },
     uSunDir: { value: sunDir.clone() },
+    uTime,
+    uWindDir,
+    uCloudOpacity,
   };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms,
-    vertexShader: /* glsl */ `
-      varying vec3 vWorldDir;
-      void main() {
-        vWorldDir = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uZenithColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uGroundColor;
-      uniform vec3 uSunColor;
-      uniform vec3 uSunDir;
-      varying vec3 vWorldDir;
-      void main() {
-        vec3 d = normalize(vWorldDir);
-        float h = d.y;
-        vec3 sky = mix(uHorizonColor, uZenithColor, pow(clamp(h, 0.0, 1.0), 0.34));
-        vec3 ground = mix(uHorizonColor, uGroundColor, pow(clamp(-h * 3.8, 0.0, 1.0), 0.78));
-        vec3 col = h >= 0.0 ? sky : ground;
-        float sunCos = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSunColor * (0.24 * pow(sunCos, 5.0) + 0.40 * pow(sunCos, 38.0) + 1.20 * smoothstep(0.9982, 0.9997, sunCos));
-        float haze = exp(-abs(h) * 11.0);
-        col = mix(col, uHorizonColor * 1.02, haze * 0.32);
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
+    vertexShader: SKY_DOME_VERTEX_SHADER,
+    fragmentShader: SKY_DOME_FRAGMENT_SHADER,
   });
   const geo = new THREE.SphereGeometry(860, 32, 20);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -100;
   return { mesh, uniforms };
+}
+
+function applyGroundAtmosphere(
+  mat: THREE.MeshStandardMaterial,
+  shared: {
+    uTime: { value: number };
+    uWindDir: { value: THREE.Vector2 };
+    uCloudShadowStrength: { value: number };
+    uSunDir: { value: THREE.Vector3 };
+    uSunColor: { value: THREE.Color };
+    uHorizonColor: { value: THREE.Color };
+    uMistDensity: { value: number };
+    uMistHeightFalloff: { value: number };
+  },
+): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = shared.uTime;
+    shader.uniforms.uWindDir = shared.uWindDir;
+    shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+    shader.uniforms.uSunDir = shared.uSunDir;
+    shader.uniforms.uSunColor = shared.uSunColor;
+    shader.uniforms.uHorizonColor = shared.uHorizonColor;
+    shader.uniforms.uMistDensity = shared.uMistDensity;
+    shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLookdevWorldPos;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLookdevWorldPos;
+        uniform float uTime;
+        uniform vec2 uWindDir;
+        uniform float uCloudShadowStrength;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uHorizonColor;
+        uniform float uMistDensity;
+        uniform float uMistHeightFalloff;
+        ${LOOKDEV_COMMON_GLSL}`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `float cShadow = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+        outgoingLight *= cShadow;
+        outgoingLight = midoriAerialMist(
+          outgoingLight,
+          vLookdevWorldPos,
+          cameraPosition,
+          uSunDir,
+          uHorizonColor,
+          uSunColor,
+          uMistDensity,
+          uMistHeightFalloff
+        );
+        #include <opaque_fragment>`,
+      );
+  };
+}
+
+/**
+ * Lightweight Ghost of Tsushima–style drifting sunlit wind motes / leaves.
+ * Single InstancedMesh draw call synchronized with the shared wind direction.
+ */
+function createWindMotes(
+  span: number,
+  heightSpan: number,
+  baseY: number,
+  tintHex: string,
+  shared: {
+    uTime: { value: number };
+    uWindStrength: { value: number };
+    uWindDir: { value: THREE.Vector2 };
+    uSubsurfaceColor: { value: THREE.Color };
+  },
+): THREE.InstancedMesh {
+  const count = 42;
+  const geo = new THREE.PlaneGeometry(0.085, 0.042);
+  const seedAttr = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    seedAttr[i * 4] = (hash2d(i * 11 + 3, 29) - 0.5) * span;
+    seedAttr[i * 4 + 1] = baseY + 0.35 + hash2d(i * 17 + 7, 53) * heightSpan;
+    seedAttr[i * 4 + 2] = (hash2d(i * 23 + 13, 89) - 0.5) * span;
+    seedAttr[i * 4 + 3] = hash2d(i * 31 + 5, 131);
+  }
+  geo.setAttribute('aMoteSeed', new THREE.InstancedBufferAttribute(seedAttr, 4));
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: tintHex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = shared.uTime;
+    shader.uniforms.uWindStrength = shared.uWindStrength;
+    shader.uniforms.uWindDir = shared.uWindDir;
+    shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
+    shader.uniforms.uSpan = { value: span };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec4 aMoteSeed;
+        uniform float uTime;
+        uniform float uWindStrength;
+        uniform vec2 uWindDir;
+        uniform float uSpan;
+        varying float vMoteAlpha;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec2 wDir = normalize(uWindDir + vec2(0.0001, 0.0));
+        float ph = aMoteSeed.w * 6.28318;
+        float speed = (1.35 + aMoteSeed.w * 1.45) * max(0.15, uWindStrength);
+        vec2 driftXZ = aMoteSeed.xz + wDir * (uTime * speed);
+        // Wrap smoothly inside the local lookdev volume
+        vec2 wrappedXZ = mod(driftXZ + uSpan * 0.5, uSpan) - uSpan * 0.5;
+        float bobY = sin(uTime * 1.6 + ph) * 0.32 - fract(uTime * 0.06 + aMoteSeed.w) * 0.45;
+        float tumble = uTime * (2.2 + aMoteSeed.w * 2.5) + ph;
+        float ct = cos(tumble);
+        float st = sin(tumble);
+        vec3 p = transformed;
+        p = vec3(p.x * ct - p.y * st, p.x * st + p.y * ct, p.z);
+        p = vec3(p.x, p.y * cos(tumble * 0.7) - p.z * sin(tumble * 0.7), p.y * sin(tumble * 0.7) + p.z * cos(tumble * 0.7));
+        transformed = p + vec3(wrappedXZ.x, aMoteSeed.y + bobY, wrappedXZ.y);
+        float edgeFade = 1.0 - smoothstep(uSpan * 0.36, uSpan * 0.5, max(abs(wrappedXZ.x), abs(wrappedXZ.y)));
+        vMoteAlpha = edgeFade * smoothstep(0.05, 0.35, uWindStrength);`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uSubsurfaceColor;
+        varying float vMoteAlpha;`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `gl_FragColor.rgb = mix(gl_FragColor.rgb, uSubsurfaceColor * 1.15, 0.45);
+        gl_FragColor.a *= vMoteAlpha;
+        if (gl_FragColor.a < 0.02) discard;
+        #include <dithering_fragment>`,
+      );
+  };
+
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  const ident = new THREE.Matrix4();
+  for (let i = 0; i < count; i++) {
+    mesh.setMatrixAt(i, ident);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function disposeGroup(group: THREE.Group): void {
@@ -294,6 +497,10 @@ function disposeGroup(group: THREE.Group): void {
           const std = m as THREE.MeshStandardMaterial;
           std.map?.dispose();
           std.normalMap?.dispose();
+          const extras = std.userData?.extraTextures as THREE.Texture[] | undefined;
+          if (extras) {
+            for (const tex of extras) tex.dispose();
+          }
           m.dispose();
         }
       }
@@ -318,9 +525,10 @@ export function FoliageViewport({
   children,
 }: FoliageViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [mood, setMood] = useState<LightingMood>('golden');
+  const [mood, setMood] = useState<LightingMood>('tsushima');
   const [cameraPreset, setCameraPreset] = useState<CameraAnglePreset>('hero');
   const [windOn, setWindOn] = useState(true);
+  const [cloudsOn, setCloudsOn] = useState(true);
 
   const windEnabledRef = useRef(true);
   windEnabledRef.current = windOn;
@@ -330,9 +538,17 @@ export function FoliageViewport({
   const sharedUniformsRef = useRef({
     uTime: { value: 0 },
     uWindStrength: { value: 1 },
-    uSunDir: { value: sunDirectionFromAngles(MOODS.golden.sunAzimuthDeg, MOODS.golden.sunElevationDeg) },
-    uSubsurfaceColor: { value: new THREE.Color(MOODS.golden.sssColor) },
-    uSubsurfaceIntensity: { value: MOODS.golden.sssIntensity },
+    uWindDir: { value: new THREE.Vector2(Math.sin(THREE.MathUtils.degToRad(38)), Math.cos(THREE.MathUtils.degToRad(38))).normalize() },
+    uSunDir: { value: sunDirectionFromAngles(MOODS.tsushima.sunAzimuthDeg, MOODS.tsushima.sunElevationDeg) },
+    uSunColor: { value: new THREE.Color(MOODS.tsushima.sunColor) },
+    uHorizonColor: { value: new THREE.Color(MOODS.tsushima.horizonColor) },
+    uSubsurfaceColor: { value: new THREE.Color(MOODS.tsushima.sssColor) },
+    uSubsurfaceIntensity: { value: MOODS.tsushima.sssIntensity },
+    uSkyShadowTint: { value: new THREE.Color(MOODS.tsushima.skyShadowTint) },
+    uCloudOpacity: { value: MOODS.tsushima.cloudOpacity },
+    uCloudShadowStrength: { value: MOODS.tsushima.cloudShadowStrength },
+    uMistDensity: { value: MOODS.tsushima.mistDensity },
+    uMistHeightFalloff: { value: MOODS.tsushima.mistHeightFalloff },
   });
 
   const sceneRefs = useRef<{
@@ -458,8 +674,8 @@ export function FoliageViewport({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = MOODS.golden.exposure;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = MOODS.tsushima.exposure;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -468,7 +684,7 @@ export function FoliageViewport({
     host.insertBefore(renderer.domElement, host.firstChild);
 
     const scene = new THREE.Scene();
-    const initialMood = MOODS.golden;
+    const initialMood = MOODS.tsushima;
     const fog = new THREE.FogExp2(initialMood.fogColor, initialMood.fogDensity);
     scene.fog = fog;
 
@@ -483,7 +699,13 @@ export function FoliageViewport({
     controls.maxDistance = 180;
 
     const sunDir = sunDirectionFromAngles(initialMood.sunAzimuthDeg, initialMood.sunElevationDeg);
-    const sky = createSkyDome(sunDir, initialMood);
+    const sky = createSkyDome(
+      sunDir,
+      initialMood,
+      sharedUniformsRef.current.uTime,
+      sharedUniformsRef.current.uWindDir,
+      sharedUniformsRef.current.uCloudOpacity,
+    );
     scene.add(sky.mesh);
 
     const hemiLight = new THREE.HemisphereLight(
@@ -588,7 +810,7 @@ export function FoliageViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update Lighting Mood
+  // Update Lighting Mood & Cloud Shadows
   useEffect(() => {
     const ctx = sceneRefs.current;
     if (!ctx) return;
@@ -596,8 +818,15 @@ export function FoliageViewport({
     const sunDir = sunDirectionFromAngles(cfg.sunAzimuthDeg, cfg.sunElevationDeg);
 
     sharedUniformsRef.current.uSunDir.value.copy(sunDir);
+    sharedUniformsRef.current.uSunColor.value.set(cfg.sunColor);
+    sharedUniformsRef.current.uHorizonColor.value.set(cfg.horizonColor);
     sharedUniformsRef.current.uSubsurfaceColor.value.set(cfg.sssColor);
     sharedUniformsRef.current.uSubsurfaceIntensity.value = cfg.sssIntensity;
+    sharedUniformsRef.current.uSkyShadowTint.value.set(cfg.skyShadowTint);
+    sharedUniformsRef.current.uCloudOpacity.value = cloudsOn ? cfg.cloudOpacity : 0;
+    sharedUniformsRef.current.uCloudShadowStrength.value = cloudsOn ? cfg.cloudShadowStrength : 0;
+    sharedUniformsRef.current.uMistDensity.value = cfg.mistDensity;
+    sharedUniformsRef.current.uMistHeightFalloff.value = cfg.mistHeightFalloff;
 
     ctx.renderer.toneMappingExposure = cfg.exposure;
     ctx.sunLight.color.set(cfg.sunColor);
@@ -623,7 +852,7 @@ export function FoliageViewport({
     ctx.skyUniforms.uGroundColor.value.set(cfg.groundHorizonColor);
     ctx.skyUniforms.uSunColor.value.set(cfg.sunColor);
     ctx.skyUniforms.uSunDir.value.copy(sunDir);
-  }, [mood]);
+  }, [mood, cloudsOn]);
 
   // Toggle optional reference scale grid
   useEffect(() => {
@@ -749,6 +978,7 @@ export function FoliageViewport({
         roughness: 0.96,
         metalness: 0.0,
       });
+      applyGroundAtmosphere(pedMat, shared);
       const pedestal = new THREE.Mesh(pedGeo, pedMat);
       pedestal.position.set(0, groundY, 0);
       pedestal.receiveShadow = true;
@@ -762,10 +992,23 @@ export function FoliageViewport({
         roughness: 0.96,
         metalness: 0.0,
       });
+      applyGroundAtmosphere(vistaMat, shared);
       const vista = new THREE.Mesh(vistaGeo, vistaMat);
       vista.position.set(0, groundY - 0.0685, 0);
       vista.receiveShadow = true;
       ctx.contentGroup.add(vista);
+
+      // Subtle Ghost of Tsushima drifting wind motes around full-scale trees
+      if (treeHeight >= 2.2) {
+        const motes = createWindMotes(
+          Math.max(10, pedRadius * 2.4),
+          Math.max(4, treeHeight * 0.85),
+          groundY,
+          '#e8d59a',
+          shared,
+        );
+        ctx.contentGroup.add(motes);
+      }
 
       // Grounding 5-blade grass tussocks & fallen species leaves around root flare (scaled for shrubs & trees)
       {
@@ -978,11 +1221,27 @@ export function FoliageViewport({
             barkMat.normalMap = createDataTexture(barkNormalMap.rgba, false, true, maxAniso);
             barkMat.normalScale = new THREE.Vector2(isUpperBark ? 1.1 : 1.55, isUpperBark ? 1.1 : 1.55);
           }
+          const barkCoatingTex = maps?.bark_coating
+            ? createDataTexture(maps.bark_coating.rgba, false, true, maxAniso)
+            : null;
+          if (barkCoatingTex) {
+            barkMat.userData.extraTextures = [barkCoatingTex];
+          }
           barkMat.onBeforeCompile = (shader) => {
             shader.uniforms.uTime = shared.uTime;
             shader.uniforms.uWindStrength = shared.uWindStrength;
+            shader.uniforms.uWindDir = shared.uWindDir;
+            shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+            shader.uniforms.uSunDir = shared.uSunDir;
+            shader.uniforms.uSunColor = shared.uSunColor;
+            shader.uniforms.uHorizonColor = shared.uHorizonColor;
+            shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+            shader.uniforms.uMistDensity = shared.uMistDensity;
+            shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
             shader.uniforms.uTreeHeight = { value: treeHeight };
             shader.uniforms.uTreeMinY = { value: minY };
+            shader.uniforms.uHasBarkCoating = { value: barkCoatingTex ? 1.0 : 0.0 };
+            shader.uniforms.uBarkCoatingMap = { value: barkCoatingTex };
             shader.vertexShader = shader.vertexShader
               .replace(
                 '#include <common>',
@@ -990,12 +1249,16 @@ export function FoliageViewport({
                 attribute vec2 aBarkUv2;
                 uniform float uTime;
                 uniform float uWindStrength;
+                uniform vec2 uWindDir;
                 uniform float uTreeHeight;
                 uniform float uTreeMinY;
                 varying float vBarkRootAo;
                 varying float vBarkDepth;
                 varying vec3 vBarkPos;
-                varying vec3 vBarkObjNormal;`,
+                varying vec3 vBarkObjNormal;
+                varying vec3 vLookdevWorldPos;
+                varying vec2 vBarkCoatUv;
+                ${LOOKDEV_COMMON_GLSL}`,
               )
               .replace(
                 '#include <begin_vertex>',
@@ -1003,23 +1266,48 @@ export function FoliageViewport({
                 vBarkPos = transformed;
                 vBarkObjNormal = normalize(normal);
                 vBarkDepth = aBarkUv2.x;
+                #if defined( USE_UV ) || defined( USE_MAP )
+                vBarkCoatUv = uv;
+                #else
+                vBarkCoatUv = vec2(0.0);
+                #endif
                 float hNorm = clamp((transformed.y - uTreeMinY) / max(uTreeHeight, 0.5), 0.0, 1.0);
-                vBarkRootAo = mix(0.82, 1.0, smoothstep(0.0, 0.12, hNorm));
-                float branchFlex = mix(0.35, 1.45, smoothstep(0.0, 0.75, aBarkUv2.x));
-                float boughSway = sin(uTime * 1.35 + aBarkUv2.y * 6.283 + transformed.x * 0.25 + transformed.z * 0.22)
-                  * 0.068 * pow(hNorm, 1.65) * branchFlex * uWindStrength;
-                transformed.x += boughSway;
-                transformed.z += boughSway * 0.6;`,
+                vBarkRootAo = mix(0.76, 1.0, smoothstep(0.0, 0.14, hNorm));
+                float branchFlex = mix(0.30, 1.48, smoothstep(0.0, 0.75, aBarkUv2.x));
+                vec2 gustInfo = midoriSampleWindGust(transformed.xz, uTime, uWindDir, 1.45);
+                float gustSway = (0.28 + 0.72 * gustInfo.x) * 0.095 * pow(hNorm, 1.6) * branchFlex * uWindStrength;
+                vec2 wDir = normalize(uWindDir + vec2(0.0001, 0.0));
+                transformed.x += wDir.x * gustSway;
+                transformed.z += wDir.y * gustSway;`,
+              )
+              .replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
               );
             shader.fragmentShader = shader.fragmentShader
               .replace(
                 '#include <common>',
                 `#include <common>
                 uniform float uTreeMinY;
+                uniform float uTime;
+                uniform vec2 uWindDir;
+                uniform float uCloudShadowStrength;
+                uniform vec3 uSunDir;
+                uniform vec3 uSunColor;
+                uniform vec3 uHorizonColor;
+                uniform vec3 uSkyShadowTint;
+                uniform float uMistDensity;
+                uniform float uMistHeightFalloff;
+                uniform float uHasBarkCoating;
+                uniform sampler2D uBarkCoatingMap;
                 varying float vBarkRootAo;
                 varying float vBarkDepth;
                 varying vec3 vBarkPos;
-                varying vec3 vBarkObjNormal;`,
+                varying vec3 vBarkObjNormal;
+                varying vec3 vLookdevWorldPos;
+                varying vec2 vBarkCoatUv;
+                ${LOOKDEV_COMMON_GLSL}`,
               )
               .replace(
                 '#include <color_fragment>',
@@ -1029,15 +1317,24 @@ export function FoliageViewport({
                 diffuseColor.rgb *= (1.0 - grainAmp * 0.5 + grainAmp * barkGrain) * vBarkRootAo;
                 float collarY = vBarkPos.y - uTreeMinY;
                 float mossNoise = sin(vBarkPos.x * 19.0 + vBarkPos.z * 23.0) * cos(vBarkPos.y * 17.0 - vBarkPos.x * 13.0);
-                float rootMoss = (1.0 - smoothstep(0.04, 0.48, collarY))
+                float rootMoss = (1.0 - smoothstep(0.04, 0.52, collarY))
                   * smoothstep(-0.10, 0.55, vBarkObjNormal.y + mossNoise * 0.36)
                   * (1.0 - smoothstep(0.15, 0.45, vBarkDepth))
-                  * 0.48;
+                  * 0.52;
                 float boughMoss = (1.0 - smoothstep(0.22, 0.48, vBarkDepth))
-                  * smoothstep(0.66, 0.94, vBarkObjNormal.y + mossNoise * 0.20)
+                  * smoothstep(0.62, 0.92, vBarkObjNormal.y + mossNoise * 0.22)
                   * smoothstep(0.6, 2.5, collarY)
-                  * 0.10;
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.25, 0.09), clamp(rootMoss + boughMoss, 0.0, 0.50));`,
+                  * 0.14;
+                float mossAmt = clamp(rootMoss + boughMoss, 0.0, 0.54);
+                float lichenAmt = 0.0;
+                if (uHasBarkCoating > 0.5) {
+                  vec4 coat = texture2D(uBarkCoatingMap, vBarkCoatUv);
+                  mossAmt = clamp(max(mossAmt, coat.r * smoothstep(-0.1, 0.65, vBarkObjNormal.y) * 0.72), 0.0, 0.72);
+                  lichenAmt = coat.g * 0.42;
+                  diffuseColor.rgb *= mix(1.0, 0.68, coat.b * (1.0 - smoothstep(0.0, 0.9, collarY)));
+                }
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.25, 0.09), mossAmt);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.61, 0.52), lichenAmt);`,
               )
               .replace(
                 '#include <normal_fragment_maps>',
@@ -1059,7 +1356,18 @@ export function FoliageViewport({
               )
               .replace(
                 '#include <opaque_fragment>',
-                `outgoingLight += diffuseColor.rgb * 0.095;
+                `float barkCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                outgoingLight = outgoingLight * barkCloud + diffuseColor.rgb * uSkyShadowTint * 0.14;
+                outgoingLight = midoriAerialMist(
+                  outgoingLight,
+                  vLookdevWorldPos,
+                  cameraPosition,
+                  uSunDir,
+                  uHorizonColor,
+                  uSunColor,
+                  uMistDensity,
+                  uMistHeightFalloff
+                );
                 #include <opaque_fragment>`,
               );
           };
@@ -1107,15 +1415,37 @@ export function FoliageViewport({
             leafMat.map = createDataTexture(mapSource, true, false, maxAniso);
           }
 
+          const leafOpticsTex =
+            !opaqueFoliage && !isImpostor && maps?.leaf_roughness_transmission
+              ? createDataTexture(maps.leaf_roughness_transmission.rgba, false, false, maxAniso)
+              : null;
+          if (leafOpticsTex) {
+            leafMat.userData.extraTextures = [leafOpticsTex];
+          }
+          const crownCenter = center.clone();
+          crownCenter.y = minY + treeHeight * 0.62;
+          const crownRadius = Math.max(0.65, Math.max(size.x, size.z, treeHeight * 0.65) * 0.52);
+
           leafMat.onBeforeCompile = (shader) => {
             shader.uniforms.uTime = shared.uTime;
             shader.uniforms.uWindStrength = shared.uWindStrength;
+            shader.uniforms.uWindDir = shared.uWindDir;
+            shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
             shader.uniforms.uTreeHeight = { value: treeHeight };
             shader.uniforms.uTreeMinY = { value: minY };
+            shader.uniforms.uCrownCenter = { value: crownCenter };
+            shader.uniforms.uCrownRadius = { value: crownRadius };
             shader.uniforms.uSunDir = shared.uSunDir;
+            shader.uniforms.uSunColor = shared.uSunColor;
+            shader.uniforms.uHorizonColor = shared.uHorizonColor;
             shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
             shader.uniforms.uSubsurfaceIntensity = shared.uSubsurfaceIntensity;
+            shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+            shader.uniforms.uMistDensity = shared.uMistDensity;
+            shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
             shader.uniforms.uKeepCanopyNormal = { value: isImpostor ? 0.0 : 0.82 };
+            shader.uniforms.uHasLeafOptics = { value: leafOpticsTex ? 1.0 : 0.0 };
+            shader.uniforms.uLeafOpticsMap = { value: leafOpticsTex };
 
             shader.vertexShader = shader.vertexShader
               .replace(
@@ -1123,33 +1453,84 @@ export function FoliageViewport({
                 `#include <common>
                 uniform float uTime;
                 uniform float uWindStrength;
+                uniform vec2 uWindDir;
                 uniform float uTreeHeight;
-                uniform float uTreeMinY;`,
+                uniform float uTreeMinY;
+                uniform vec3 uCrownCenter;
+                uniform float uCrownRadius;
+                varying vec3 vLookdevWorldPos;
+                varying float vCanopySkyVis;
+                varying float vGustCrest;
+                varying vec2 vOpticsUv;
+                ${LOOKDEV_COMMON_GLSL}`,
               )
               .replace(
                 '#include <begin_vertex>',
                 `#include <begin_vertex>
                 float hNorm = clamp((transformed.y - uTreeMinY) / max(uTreeHeight, 0.5), 0.0, 1.0);
-                float boughSway = sin(uTime * 1.35 + transformed.x * 0.25 + transformed.z * 0.22) * 0.072 * pow(hNorm, 1.75) * uWindStrength;
+                vec3 fromCrown = transformed - uCrownCenter;
+                float radialShell = clamp(length(fromCrown) / max(uCrownRadius, 0.5), 0.0, 1.25);
+                float verticalShell = clamp((fromCrown.y / max(uCrownRadius, 0.5)) * 0.5 + 0.55, 0.0, 1.0);
+                vCanopySkyVis = clamp(mix(0.28, 1.0, smoothstep(0.18, 0.96, radialShell * 0.72 + verticalShell * 0.34)), 0.22, 1.0);
+
+                vec2 gustInfo = midoriSampleWindGust(transformed.xz, uTime, uWindDir, 1.45);
+                vec2 wDir = normalize(uWindDir + vec2(0.0001, 0.0));
+                float boughSway = (0.28 + 0.72 * gustInfo.x) * 0.105 * pow(hNorm, 1.7) * uWindStrength;
                 #if defined( USE_MAP ) || defined( USE_ALPHAMAP )
                 float tipFlex = clamp(1.0 - uv.y, 0.0, 1.0);
+                vOpticsUv = uv;
                 #else
                 float tipFlex = 0.5;
+                vOpticsUv = vec2(0.5);
                 #endif
-                float flutter = sin(uTime * 3.4 + transformed.x * 2.8 + transformed.y * 2.2 + transformed.z * 2.6) * 0.025 * tipFlex * uWindStrength;
-                transformed.x += boughSway + flutter;
-                transformed.y += flutter * 0.36;
-                transformed.z += boughSway * 0.6 - flutter * 0.72;`,
+                float flutter = sin(uTime * 3.8 + transformed.x * 2.9 + transformed.y * 2.3 + transformed.z * 2.7)
+                  * (0.018 + 0.024 * gustInfo.y) * tipFlex * uWindStrength;
+                transformed.x += wDir.x * boughSway + flutter;
+                transformed.y += flutter * 0.38;
+                transformed.z += wDir.y * boughSway - flutter * 0.68;
+                vGustCrest = gustInfo.y * tipFlex * uWindStrength;`,
+              )
+              .replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
               );
 
             shader.fragmentShader = shader.fragmentShader
               .replace(
                 '#include <common>',
                 `#include <common>
+                uniform float uTime;
+                uniform vec2 uWindDir;
+                uniform float uCloudShadowStrength;
                 uniform vec3 uSunDir;
+                uniform vec3 uSunColor;
+                uniform vec3 uHorizonColor;
                 uniform vec3 uSubsurfaceColor;
                 uniform float uSubsurfaceIntensity;
-                uniform float uKeepCanopyNormal;`,
+                uniform vec3 uSkyShadowTint;
+                uniform float uMistDensity;
+                uniform float uMistHeightFalloff;
+                uniform float uKeepCanopyNormal;
+                uniform float uHasLeafOptics;
+                uniform sampler2D uLeafOpticsMap;
+                varying vec3 vLookdevWorldPos;
+                varying float vCanopySkyVis;
+                varying float vGustCrest;
+                varying vec2 vOpticsUv;
+                ${LOOKDEV_COMMON_GLSL}`,
+              )
+              .replace(
+                '#include <color_fragment>',
+                `#include <color_fragment>
+                float microAo = 1.0;
+                if (uHasLeafOptics > 0.5) {
+                  vec4 opt = texture2D(uLeafOpticsMap, vOpticsUv);
+                  microAo = mix(0.65, 1.0, opt.b);
+                }
+                // Deepen canopy interior while preserving sunlit outer puff saturation
+                float interiorOcclusion = mix(0.52, 1.0, vCanopySkyVis) * microAo;
+                diffuseColor.rgb *= interiorOcclusion;`,
               )
               .replace(
                 '#include <normal_fragment_maps>',
@@ -1169,13 +1550,43 @@ export function FoliageViewport({
                 }`,
               )
               .replace(
+                '#include <roughnessmap_fragment>',
+                `#include <roughnessmap_fragment>
+                if (uHasLeafOptics > 0.5) {
+                  float cutRough = texture2D(uLeafOpticsMap, vOpticsUv).r;
+                  roughnessFactor = clamp(cutRough, 0.32, 0.94);
+                }`,
+              )
+              .replace(
                 '#include <opaque_fragment>',
-                `vec3 sssViewDir = normalize(vViewPosition);
+                `float leafCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                vec3 sssViewDir = normalize(vViewPosition);
                 vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-                float backLit = pow(clamp(dot(-sssViewDir, sunViewDir), 0.0, 1.0), 2.2);
-                float wrapDiff = clamp(dot(normal, sunViewDir) * 0.5 + 0.5, 0.0, 1.0);
-                outgoingLight += diffuseColor.rgb * uSubsurfaceColor * (0.24 + 0.78 * backLit) * uSubsurfaceIntensity;
-                outgoingLight += diffuseColor.rgb * (0.10 * wrapDiff);
+                float thickness = uHasLeafOptics > 0.5 ? texture2D(uLeafOpticsMap, vOpticsUv).g : 0.78;
+                // Normal-distorted view-dependent subsurface translucency gated by sky visibility & clouds
+                vec3 transLightDir = normalize(sunViewDir + normal * 0.42);
+                float backLit = pow(clamp(dot(sssViewDir, -transLightDir), 0.0, 1.0), 2.8);
+                float wrapSun = clamp(dot(normal, sunViewDir) * 0.5 + 0.5, 0.0, 1.0);
+                float outerMask = smoothstep(0.25, 0.95, vCanopySkyVis);
+                // Cool sky ambient fill in shaded interior pockets
+                vec3 interiorCool = diffuseColor.rgb * uSkyShadowTint * (1.0 - outerMask) * 0.32;
+                // Warm backlit translucency + sunlit outer puff wrap + gust leaf-flip glint
+                vec3 sssGlow = diffuseColor.rgb * uSubsurfaceColor * (0.06 + 0.94 * backLit)
+                  * thickness * outerMask * leafCloud * uSubsurfaceIntensity;
+                float rimGlint = pow(1.0 - clamp(dot(normal, sssViewDir), 0.0, 1.0), 3.0)
+                  * wrapSun * outerMask * leafCloud;
+                vec3 cuticleSheen = uSunColor * (0.10 * rimGlint + 0.14 * vGustCrest * wrapSun * leafCloud);
+                outgoingLight = outgoingLight * leafCloud + interiorCool + sssGlow + cuticleSheen + diffuseColor.rgb * (0.06 * wrapSun * leafCloud);
+                outgoingLight = midoriAerialMist(
+                  outgoingLight,
+                  vLookdevWorldPos,
+                  cameraPosition,
+                  uSunDir,
+                  uHorizonColor,
+                  uSunColor,
+                  uMistDensity,
+                  uMistHeightFalloff
+                );
                 #include <opaque_fragment>`,
               );
           };
@@ -1209,7 +1620,12 @@ export function FoliageViewport({
       const activeMesh: NatureMesh =
         standLod === 0 ? standPreview.lod0 : standLod === 1 ? standPreview.lod1 : standPreview.lod2;
 
-      const buildOpaqueMesh = (src: NatureMesh, roughness: number, castShadow: boolean): THREE.Mesh => {
+      const buildOpaqueMesh = (
+        src: NatureMesh,
+        roughness: number,
+        castShadow: boolean,
+        isCanopy: boolean,
+      ): THREE.Mesh => {
         const pos = Float32Array.from(src.vertices.positions);
         const nrm = Float32Array.from(src.vertices.normals);
         const rawCols = src.vertices.colors;
@@ -1233,19 +1649,116 @@ export function FoliageViewport({
           metalness: 0.0,
           side: THREE.FrontSide,
         });
+        if (!isCanopy) {
+          applyGroundAtmosphere(mat, shared);
+        } else {
+          mat.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = shared.uTime;
+            shader.uniforms.uWindStrength = shared.uWindStrength;
+            shader.uniforms.uWindDir = shared.uWindDir;
+            shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+            shader.uniforms.uSunDir = shared.uSunDir;
+            shader.uniforms.uSunColor = shared.uSunColor;
+            shader.uniforms.uHorizonColor = shared.uHorizonColor;
+            shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
+            shader.uniforms.uSubsurfaceIntensity = shared.uSubsurfaceIntensity;
+            shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+            shader.uniforms.uMistDensity = shared.uMistDensity;
+            shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
+
+            shader.vertexShader = shader.vertexShader
+              .replace(
+                '#include <common>',
+                `#include <common>
+                uniform float uTime;
+                uniform float uWindStrength;
+                uniform vec2 uWindDir;
+                varying vec3 vLookdevWorldPos;
+                varying float vStandHeightMask;
+                varying float vStandGust;
+                ${LOOKDEV_COMMON_GLSL}`,
+              )
+              .replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                float hMask = smoothstep(0.6, 8.0, transformed.y);
+                vec2 gustInfo = midoriSampleWindGust(transformed.xz, uTime, uWindDir, 1.35);
+                vec2 wDir = normalize(uWindDir + vec2(0.0001, 0.0));
+                float sway = (0.22 + 0.78 * gustInfo.x) * 0.14 * hMask * uWindStrength;
+                transformed.x += wDir.x * sway;
+                transformed.z += wDir.y * sway;
+                vStandHeightMask = hMask;
+                vStandGust = gustInfo.y * hMask * uWindStrength;`,
+              )
+              .replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+              );
+
+            shader.fragmentShader = shader.fragmentShader
+              .replace(
+                '#include <common>',
+                `#include <common>
+                uniform float uTime;
+                uniform vec2 uWindDir;
+                uniform float uCloudShadowStrength;
+                uniform vec3 uSunDir;
+                uniform vec3 uSunColor;
+                uniform vec3 uHorizonColor;
+                uniform vec3 uSubsurfaceColor;
+                uniform float uSubsurfaceIntensity;
+                uniform vec3 uSkyShadowTint;
+                uniform float uMistDensity;
+                uniform float uMistHeightFalloff;
+                varying vec3 vLookdevWorldPos;
+                varying float vStandHeightMask;
+                varying float vStandGust;
+                ${LOOKDEV_COMMON_GLSL}`,
+              )
+              .replace(
+                '#include <opaque_fragment>',
+                `float standCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                vec3 sssViewDir = normalize(vViewPosition);
+                vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+                vec3 transLightDir = normalize(sunViewDir + normal * 0.4);
+                float backLit = pow(clamp(dot(sssViewDir, -transLightDir), 0.0, 1.0), 2.8);
+                float wrapSun = clamp(dot(normal, sunViewDir) * 0.5 + 0.5, 0.0, 1.0);
+                vec3 coolInterior = diffuseColor.rgb * uSkyShadowTint * (1.0 - vStandHeightMask * 0.6) * 0.22;
+                vec3 sssGlow = diffuseColor.rgb * uSubsurfaceColor * (0.08 + 0.85 * backLit)
+                  * vStandHeightMask * standCloud * uSubsurfaceIntensity * 0.72;
+                vec3 gustSheen = uSunColor * (vStandGust * 0.12 * wrapSun * standCloud);
+                outgoingLight = outgoingLight * standCloud + coolInterior + sssGlow + gustSheen;
+                outgoingLight = midoriAerialMist(
+                  outgoingLight,
+                  vLookdevWorldPos,
+                  cameraPosition,
+                  uSunDir,
+                  uHorizonColor,
+                  uSunColor,
+                  uMistDensity,
+                  uMistHeightFalloff
+                );
+                #include <opaque_fragment>`,
+              );
+          };
+        }
         const m = new THREE.Mesh(geo, mat);
         m.castShadow = castShadow;
         m.receiveShadow = true;
         return m;
       };
 
-      const groundObj = buildOpaqueMesh(standPreview.ground, 0.95, false);
+      const groundObj = buildOpaqueMesh(standPreview.ground, 0.95, false, false);
       ctx.contentGroup.add(groundObj);
 
       if (activeMesh.indices.length > 0) {
-        const standObj = buildOpaqueMesh(activeMesh, 0.86, true);
+        const standObj = buildOpaqueMesh(activeMesh, 0.84, true, true);
         ctx.contentGroup.add(standObj);
       }
+      ctx.contentGroup.add(
+        createWindMotes(Math.min(48, tileSize * 0.85), 9, 0.5, '#f2d99b', shared),
+      );
 
       // Compute full stand bounds for shadow frustum & camera framing
       const sBox = new THREE.Box3().setFromObject(ctx.contentGroup);
@@ -1280,6 +1793,7 @@ export function FoliageViewport({
         roughness: 0.98,
         metalness: 0.0,
       });
+      applyGroundAtmosphere(vistaMat, shared);
       const vista = new THREE.Mesh(vistaGeo, vistaMat);
       vista.position.set(0, -0.06, 0);
       vista.receiveShadow = true;
@@ -1354,6 +1868,7 @@ export function FoliageViewport({
       roughness: 0.98,
       metalness: 0.0,
     });
+    applyGroundAtmosphere(skirtMat, shared);
     const skirt = new THREE.Mesh(skirtGeo, skirtMat);
     skirt.position.set(0, tBox.min.y - 0.04, 0);
     skirt.receiveShadow = true;
@@ -1383,11 +1898,12 @@ export function FoliageViewport({
       );
       terrainMat.normalScale = new THREE.Vector2(1.3, 1.3);
     }
+    applyGroundAtmosphere(terrainMat, shared);
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
     ctx.contentGroup.add(terrainMesh);
 
-    // Wind parameters from NaturePatch
+    // Wind parameters from NaturePatch (synchronized with sky clouds & drifting motes)
     const windCfg = naturePreview.wind ?? {
       direction_degrees: 38,
       strength: 0.75,
@@ -1397,8 +1913,13 @@ export function FoliageViewport({
     };
     const windRad = THREE.MathUtils.degToRad(windCfg.direction_degrees);
     const windDirVec = new THREE.Vector2(Math.sin(windRad), Math.cos(windRad)).normalize();
+    shared.uWindDir.value.copy(windDirVec);
     const windAmp = Math.max(0.2, windCfg.strength);
     const windSpeed = Math.max(0.6, windCfg.speed * 1.15);
+
+    ctx.contentGroup.add(
+      createWindMotes(Math.max(12, tileSize * 0.95), 3.6, tBox.min.y, '#f5e1a8', shared),
+    );
 
     const dummy = new THREE.Object3D();
     const instCol = new THREE.Color();
@@ -1465,7 +1986,8 @@ export function FoliageViewport({
         shader.uniforms.uWindStrength = shared.uWindStrength;
         shader.uniforms.uWindAmp = { value: isRigid ? 0.0 : windAmp };
         shader.uniforms.uWindSpeed = { value: windSpeed };
-        shader.uniforms.uWindDir = { value: windDirVec };
+        shader.uniforms.uWindDir = shared.uWindDir;
+        shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
         shader.uniforms.uBaseColor = { value: new THREE.Color(baseHex) };
         shader.uniforms.uTipColor = { value: new THREE.Color(tipHex) };
         shader.uniforms.uStemColor = { value: new THREE.Color('#4c7a34') };
@@ -1473,8 +1995,13 @@ export function FoliageViewport({
         shader.uniforms.uIsFlower = { value: !useAtlas && kind === 'flower' ? 1.0 : 0.0 };
         shader.uniforms.uIsRigid = { value: isRigid ? 1.0 : 0.0 };
         shader.uniforms.uSunDir = shared.uSunDir;
+        shader.uniforms.uSunColor = shared.uSunColor;
+        shader.uniforms.uHorizonColor = shared.uHorizonColor;
         shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
         shader.uniforms.uSubsurfaceIntensity = shared.uSubsurfaceIntensity;
+        shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+        shader.uniforms.uMistDensity = shared.uMistDensity;
+        shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
 
         shader.vertexShader = shader.vertexShader
           .replace(
@@ -1483,11 +2010,13 @@ export function FoliageViewport({
             attribute vec4 aFoliageData;
             varying vec4 vFoliageData;
             varying float vGustSheen;
+            varying vec3 vLookdevWorldPos;
             uniform float uTime;
             uniform float uWindStrength;
             uniform float uWindAmp;
             uniform float uWindSpeed;
-            uniform vec2 uWindDir;`,
+            uniform vec2 uWindDir;
+            ${LOOKDEV_COMMON_GLSL}`,
           )
           .replace(
             '#include <begin_vertex>',
@@ -1504,15 +2033,22 @@ export function FoliageViewport({
             vec3 instOrigin = vec3(0.0);
             vec2 localWind = uWindDir;
             #endif
-            float waveCoord = dot(instOrigin.xz, uWindDir) * 0.25 - uTime * uWindSpeed;
-            float macroWave = sin(waveCoord) * 0.65 + sin(waveCoord * 1.95 + instOrigin.x * 0.29 - instOrigin.z * 0.31) * 0.35;
-            float gust = macroWave * 0.5 + 0.5;
-            float flutter = sin(uTime * 4.5 + instOrigin.x * 3.7 + instOrigin.z * 4.1 + aFoliageData.y * 6.283) * 0.12;
-            float bend = (0.08 + 0.30 * gust + flutter * 0.24) * flex * uWindAmp * uWindStrength;
+            vec2 gustInfo = midoriSampleWindGust(instOrigin.xz, uTime, uWindDir, uWindSpeed);
+            float flutter = sin(uTime * 4.6 + instOrigin.x * 3.7 + instOrigin.z * 4.1 + aFoliageData.y * 6.283) * 0.14;
+            float bend = (0.07 + 0.36 * gustInfo.x + flutter * (0.18 + 0.14 * gustInfo.y)) * flex * uWindAmp * uWindStrength;
             transformed.x += localWind.x * bend;
             transformed.z += localWind.y * bend;
-            transformed.y -= abs(bend) * 0.20 * flex;
-            vGustSheen = gust * flex * uWindStrength;`,
+            transformed.y -= abs(bend) * 0.22 * flex;
+            vGustSheen = gustInfo.y * flex * uWindStrength;`,
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+            #ifdef USE_INSTANCING
+            vLookdevWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+            #else
+            vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            #endif`,
           );
 
         shader.fragmentShader = shader.fragmentShader
@@ -1521,6 +2057,10 @@ export function FoliageViewport({
             `#include <common>
             varying vec4 vFoliageData;
             varying float vGustSheen;
+            varying vec3 vLookdevWorldPos;
+            uniform float uTime;
+            uniform vec2 uWindDir;
+            uniform float uCloudShadowStrength;
             uniform vec3 uBaseColor;
             uniform vec3 uTipColor;
             uniform vec3 uStemColor;
@@ -1528,8 +2068,14 @@ export function FoliageViewport({
             uniform float uIsFlower;
             uniform float uIsRigid;
             uniform vec3 uSunDir;
+            uniform vec3 uSunColor;
+            uniform vec3 uHorizonColor;
             uniform vec3 uSubsurfaceColor;
-            uniform float uSubsurfaceIntensity;`,
+            uniform float uSubsurfaceIntensity;
+            uniform vec3 uSkyShadowTint;
+            uniform float uMistDensity;
+            uniform float uMistHeightFalloff;
+            ${LOOKDEV_COMMON_GLSL}`,
           )
           .replace(
             '#include <color_fragment>',
@@ -1548,19 +2094,34 @@ export function FoliageViewport({
             }
             float rootAo = uIsRigid > 0.5
               ? mix(0.62, 1.0, smoothstep(0.0, 0.35, ct))
-              : mix(0.45, 1.0, smoothstep(0.0, 0.46, ct));
+              : mix(0.42, 1.0, smoothstep(0.0, 0.48, ct));
             diffuseColor.rgb *= rootAo;`,
           )
           .replace(
             '#include <opaque_fragment>',
-            `if (uIsRigid < 0.5) {
+            `float grassCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+            outgoingLight *= grassCloud;
+            if (uIsRigid < 0.5) {
               vec3 sssViewDir = normalize(vViewPosition);
               vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-              float backLit = pow(clamp(dot(-sssViewDir, sunViewDir), 0.0, 1.0), 2.3);
-              float tipMask = smoothstep(0.12, 0.92, clamp(vFoliageData.z, 0.0, 1.0));
-              outgoingLight += diffuseColor.rgb * uSubsurfaceColor * (0.24 + 0.76 * backLit) * tipMask * uSubsurfaceIntensity;
-              outgoingLight += diffuseColor.rgb * uSubsurfaceColor * (vGustSheen * 0.22 * tipMask);
+              vec3 transDir = normalize(sunViewDir + normal * 0.38);
+              float backLit = pow(clamp(dot(sssViewDir, -transDir), 0.0, 1.0), 2.6);
+              float tipMask = smoothstep(0.14, 0.92, clamp(vFoliageData.z, 0.0, 1.0));
+              vec3 rootCool = diffuseColor.rgb * uSkyShadowTint * (1.0 - tipMask) * 0.24;
+              outgoingLight += rootCool;
+              outgoingLight += diffuseColor.rgb * uSubsurfaceColor * (0.08 + 0.92 * backLit) * tipMask * grassCloud * uSubsurfaceIntensity;
+              outgoingLight += uSunColor * (vGustSheen * 0.16 * tipMask * grassCloud);
             }
+            outgoingLight = midoriAerialMist(
+              outgoingLight,
+              vLookdevWorldPos,
+              cameraPosition,
+              uSunDir,
+              uHorizonColor,
+              uSunColor,
+              uMistDensity,
+              uMistHeightFalloff
+            );
             #include <opaque_fragment>`,
           );
       };
@@ -1618,7 +2179,7 @@ export function FoliageViewport({
     <div ref={hostRef} className="midori-foliage-viewport">
       <div className="midori-viewport-hud">
         <div className="midori-hud-group" role="group" aria-label="Lighting mood">
-          {(['golden', 'day', 'mist'] as const).map((m) => (
+          {(['tsushima', 'golden', 'day', 'mist'] as const).map((m) => (
             <button
               key={m}
               type="button"
@@ -1651,13 +2212,20 @@ export function FoliageViewport({
             Overview
           </button>
         </div>
-        <div className="midori-hud-group" role="group" aria-label="Wind toggle">
+        <div className="midori-hud-group" role="group" aria-label="Wind and clouds">
           <button
             type="button"
             className={windOn ? 'active' : ''}
             onClick={() => setWindOn((v) => !v)}
           >
             {windOn ? 'Wind' : 'Still'}
+          </button>
+          <button
+            type="button"
+            className={cloudsOn ? 'active' : ''}
+            onClick={() => setCloudsOn((v) => !v)}
+          >
+            {cloudsOn ? 'Clouds' : 'Clear'}
           </button>
         </div>
       </div>
