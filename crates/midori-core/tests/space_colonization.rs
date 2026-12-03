@@ -294,6 +294,29 @@ fn pipe_model_radii_stay_nested_under_parents() {
 }
 
 #[test]
+fn windswept_oak_has_no_low_dangling_twig_and_aged_umber_bark() {
+    let species = Species::from_file(&preset("got_windswept_oak")).unwrap();
+    assert_eq!(
+        species.textures.bark_color,
+        Some([0.16, 0.13, 0.11]),
+        "oak bark should be aged charcoal-umber"
+    );
+
+    let tree = generate_tree(&species, 42).unwrap();
+    let height = species.trunk.height.abs();
+    let crown_min_y = height * (0.78 - 0.38 * 0.85);
+    let lowest_leaf = tree
+        .leaves
+        .iter()
+        .map(|leaf| leaf.position.y)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        lowest_leaf >= crown_min_y,
+        "low dangling twig leaves reached {lowest_leaf}, below crown floor {crown_min_y}"
+    );
+}
+
+#[test]
 fn organic_roots_and_branch_collars_change_the_mesh() {
     let base = Species::from_file(&preset("got_windswept_oak")).unwrap();
 

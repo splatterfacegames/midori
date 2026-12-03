@@ -143,6 +143,7 @@ pub fn generate_space_colonization(
     let trunk_node_count = nodes.len();
 
     let mut attractors = scatter_attractors(species, &growth, &trunk, seed);
+    let crown_min_y = lower_canopy_floor(species, &trunk);
     let cell_size = growth.influence_radius.abs().max(0.1);
     let scaffold = scaffold_nodes(trunk_node_count, seed);
     let crown_fork = seed_crown_fork(&mut nodes, trunk_node_count, &growth, seed);
@@ -283,9 +284,11 @@ pub fn generate_space_colonization(
         node_cap,
         budget.max_stems,
         trunk_node_count,
+        crown_min_y,
     )?;
 
     smooth_branch_chains(&mut nodes, trunk_node_count, &growth.crown_windows);
+    prune_terminal_droop(&mut nodes, trunk_node_count, crown_min_y);
     let (radii, branch_base) =
         organic_branch_radii(species, &growth, &nodes, &trunk, trunk_node_count, seed);
 
@@ -482,6 +485,17 @@ fn kill_attractors(attractors: &mut [Attractor], indices: &[usize]) {
     }
 }
 
+fn lower_canopy_floor(species: &Species, trunk: &Stem) -> f32 {
+    let height = species.trunk.height.abs().max(1.0);
+    let (center_fraction, radius_y_fraction) = crown_vertical_profile(species.crown.shape);
+    let base_y = trunk
+        .segments
+        .first()
+        .map(|segment| segment.start.y)
+        .unwrap_or(0.0);
+    base_y + height * (center_fraction - radius_y_fraction * 0.85)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn add_twigs(
     nodes: &mut Vec<Node>,
@@ -491,6 +505,7 @@ fn add_twigs(
     node_cap: usize,
     max_stems: u32,
     trunk_node_count: usize,
+    crown_min_y: f32,
 ) -> Result<(), GenerationError> {
     if growth.twig_density <= 0.0 {
         return Ok(());
@@ -500,7 +515,10 @@ fn add_twigs(
         .iter()
         .enumerate()
         .filter(|(index, node)| {
-            *index >= trunk_node_count && node.children.is_empty() && node.depth >= 2
+            *index >= trunk_node_count
+                && node.children.is_empty()
+                && node.depth >= 2
+                && node.position.y >= crown_min_y
         })
         .map(|(index, _)| index)
         .collect();
@@ -525,7 +543,11 @@ fn add_twigs(
 
         for twig_index in 0..twig_steps {
             let twig_step = step * if twig_index == 0 { 0.55 } else { 0.45 };
-            let candidate = nodes[parent].position + direction * twig_step;
+            if nodes[parent].position.y < crown_min_y {
+                break;
+            }
+            let mut candidate = nodes[parent].position + direction * twig_step;
+            candidate.y = candidate.y.max(crown_min_y);
             if segment_hits_window(nodes[parent].position, candidate, &growth.crown_windows)
                 || grid.any_within_except(candidate, twig_step * 0.25, parent, nodes)
             {
@@ -556,6 +578,37 @@ fn add_twigs(
         }
     }
     Ok(())
+}
+
+fn prune_terminal_droop(nodes: &mut [Node], trunk_node_count: usize, crown_min_y: f32) {
+    let mut cuts = Vec::new();
+    for index in trunk_node_count..nodes.len() {
+        if nodes[index].parent.is_none()
+            || !nodes[index].children.is_empty()
+            || nodes[index].position.y >= crown_min_y
+        {
+            continue;
+        }
+        let mut child = index;
+        let mut parent = nodes[child].parent;
+        while let Some(parent_index) = parent {
+            if parent_index < trunk_node_count {
+                break;
+            }
+            if nodes[parent_index].position.y >= crown_min_y {
+                cuts.push((parent_index, child));
+                break;
+            }
+            child = parent_index;
+            parent = nodes[parent_index].parent;
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    for (parent, child) in cuts {
+        nodes[parent].children.retain(|&index| index != child);
+        nodes[child].parent = None;
+    }
 }
 
 fn scaffold_nodes(trunk_node_count: usize, seed: u64) -> Vec<usize> {
@@ -889,6 +942,16 @@ fn hash01(seed: u64, index: usize) -> f32 {
     (h >> 40) as f32 / (1u64 << 24) as f32
 }
 
+fn crown_vertical_profile(shape: CrownShape) -> (f32, f32) {
+    match shape {
+        CrownShape::Spherical => (0.78, 0.38),
+        CrownShape::Hemispherical => (0.72, 0.34),
+        CrownShape::Conical => (0.68, 0.38),
+        CrownShape::Flame => (0.76, 0.40),
+        CrownShape::Columnar => (0.70, 0.42),
+    }
+}
+
 fn scatter_attractors(
     species: &Species,
     growth: &GrowthParams,
@@ -903,13 +966,7 @@ fn scatter_attractors(
     let crown = &species.crown;
     let height = species.trunk.height.abs().max(0.5);
     let width = crown.width_ratio.abs().max(0.25);
-    let (center_fraction, radius_y_fraction) = match crown.shape {
-        CrownShape::Spherical => (0.78, 0.38),
-        CrownShape::Hemispherical => (0.72, 0.34),
-        CrownShape::Conical => (0.68, 0.38),
-        CrownShape::Flame => (0.76, 0.40),
-        CrownShape::Columnar => (0.70, 0.42),
-    };
+    let (center_fraction, radius_y_fraction) = crown_vertical_profile(crown.shape);
     let radius_x = height * (0.28 + 0.15 * width);
     let radius_y = height * radius_y_fraction;
     let radius_z = height * (0.26 + 0.14 * width);

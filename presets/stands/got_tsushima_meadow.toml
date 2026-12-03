@@ -46,11 +46,11 @@ density = 0.86
 coverage = 0.94
 patch_scale = 0.10
 patch_softness = 0.34
-height = 0.58
+height = 0.50
 width = 0.046
 curl = 0.94
-color_base = "#2b3d17"
-color_tip = "#a8b852"
+color_base = "#2f4b1a"
+color_tip = "#b4c85a"
 cover = 0.90
 min_spacing = 0.65
 
@@ -68,14 +68,14 @@ slope_degrees = [0.0, 30.0]
 name = "stand_susuki_drifts"
 kind = "weed"
 density = 0.44
-coverage = 0.70
-patch_scale = 0.11
-patch_softness = 0.32
-height = 1.46
+coverage = 0.35
+patch_scale = 0.09
+patch_softness = 0.36
+height = 1.16
 width = 0.085
-color_base = "#46501f"
-color_tip = "#f3e3b0"
-cover = 0.72
+color_base = "#3c5420"
+color_tip = "#fff8e6"
+cover = 0.35
 min_spacing = 0.95
 
 [meadow_strata.geometry]
@@ -86,7 +86,7 @@ plume_layers = 4
 [meadow_strata.niche]
 light = [0.52, 1.0]
 moisture = [0.0, 0.70]
-wind_exposure = [0.42, 1.0]
+wind_exposure = [0.48, 1.0]
 slope_degrees = [0.0, 26.0]
 
 [[meadow_strata]]
