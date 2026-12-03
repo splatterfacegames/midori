@@ -12,7 +12,7 @@
 ### Step 1 — Biological Space-Colonization Growth, Organic Bark/Junctions & GoT Hero Presets
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
-- **Status:** `[ ]`
+- **Status:** `[x]` (`876eb61` via `factory` job #16)
 - **Allowed Files:**
   - `crates/midori-core/src/species.rs`
   - `crates/midori-core/src/generation.rs`
