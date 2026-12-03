@@ -3,13 +3,16 @@
 
 use crate::constants::TAU;
 use crate::export::{ExportConfig, ExportMetadata, export_mesh};
+use crate::geometric_meadow::generate_geometric_prototype;
 use crate::mesh::{MaterialType, Mesh, Submesh, Vertex};
+use crate::nature::NicheSample;
 use crate::opaque_foliage::{
     FoliageRenderMode, append_opaque_rosette_tuft, append_sculpted_lobe, append_tapered_trunk_tube,
     species_bark_color, species_foliage_colors, srgb3_to_linear,
 };
 use crate::species::Species;
 use crate::stand::{
+    MeadowPrototypeLodManifest, MeadowPrototypeManifest, MeadowScatterInstance, MeadowScatterSet,
     MoistureZone, NatureStand, STAND_MANIFEST_SCHEMA_VERSION, StandBudget, StandCanopyHeightfield,
     StandCollisionCapsule, StandCollisionFile, StandError, StandInstanceRecord, StandLibrary,
     StandManifest, StandMaterialSlot, StandPattern, StandTier, StandTileManifest,
@@ -296,6 +299,26 @@ impl TileFieldEvaluator {
         (hx * hx + hz * hz).sqrt().atan().to_degrees()
     }
 
+    /// Wind exposure from windward aspect, ridge position, and local relief.
+    fn wind_exposure_at(&self, wx: f32, wz: f32, seed: u64, direction_degrees: f32) -> f32 {
+        let direction = direction_degrees.to_radians();
+        let wind_from = Vec3::new(-direction.sin(), 0.0, -direction.cos());
+        let (windward, ridge) = if self.height.is_some() {
+            let eps = (self.tile_size / 64.0).max(0.5);
+            let hx = (self.height_at(wx + eps, wz) - self.height_at(wx - eps, wz)) / (2.0 * eps);
+            let hz = (self.height_at(wx, wz + eps) - self.height_at(wx, wz - eps)) / (2.0 * eps);
+            let normal = Vec3::new(-hx, 1.0, -hz).normalize_or_zero();
+            let aspect = (normal.dot(wind_from) * 0.5 + 0.5).clamp(0.0, 1.0);
+            let span = (self.max_height - self.min_height).max(0.25);
+            let rel = ((self.height_at(wx, wz) - self.min_height) / span).clamp(0.0, 1.0);
+            (aspect, rel)
+        } else {
+            let ridge = world_fbm2(wx * 0.028 + 3.1, wz * 0.028 - 6.7, seed ^ 0x771D);
+            (0.5, ridge)
+        };
+        (0.10 + 0.55 * windward + 0.50 * ridge).clamp(0.0, 1.0)
+    }
+
     /// Derived wetness index in `0..=1` (1 = low-lying depression / riparian edge).
     fn wetness_at(&self, wx: f32, wz: f32, seed: u64) -> f32 {
         let mut w = if self.height.is_some() && (self.max_height - self.min_height) > 0.25 {
@@ -464,6 +487,114 @@ fn cover_at_point(wx: f32, wz: f32, stems: &[PlacedStem], grid: &SpatialGrid, ma
         }
     });
     1.0 - (-sum).exp()
+}
+
+fn generate_meadow_scatter(
+    stand: &NatureStand,
+    tile: [i32; 2],
+    tile_size: f32,
+    eval: &TileFieldEvaluator,
+    stems: &[PlacedStem],
+    grid: &SpatialGrid,
+    max_crown: f32,
+) -> Vec<MeadowScatterSet> {
+    let origin_x = tile[0] as f32 * tile_size;
+    let origin_z = tile[1] as f32 * tile_size;
+    let mut sets = Vec::with_capacity(stand.meadow_strata.len());
+    for (stratum_index, meadow) in stand.meadow_strata.iter().enumerate() {
+        let layer = &meadow.layer;
+        if layer.geometry.is_none() {
+            continue;
+        }
+        let target_per_m2 =
+            (layer.density.max(0.0) * meadow.cover.clamp(0.0, 1.0) * 0.9).clamp(0.0, 8.0);
+        if target_per_m2 <= 0.0 {
+            continue;
+        }
+        let spacing = (1.0 / target_per_m2.sqrt())
+            .max(meadow.min_spacing)
+            .clamp(0.35, 4.0);
+        let x0 = (origin_x / spacing).floor() as i32;
+        let x1 = ((origin_x + tile_size) / spacing).ceil() as i32;
+        let z0 = (origin_z / spacing).floor() as i32;
+        let z1 = ((origin_z + tile_size) / spacing).ceil() as i32;
+        let mut instances = Vec::new();
+        for cz in z0..=z1 {
+            for cx in x0..=x1 {
+                let h = hash_cell(stand.stand.seed, stratum_index, cx, cz, 0);
+                let jx = u64_to_unit(hash_u64(h ^ 0x11));
+                let jz = u64_to_unit(hash_u64(h ^ 0x22));
+                let wx = (cx as f32 + jx) * spacing;
+                let wz = (cz as f32 + jz) * spacing;
+                if wx < origin_x
+                    || wx >= origin_x + tile_size
+                    || wz < origin_z
+                    || wz >= origin_z + tile_size
+                {
+                    continue;
+                }
+                if eval.excluded_at(wx, wz) {
+                    continue;
+                }
+                let mask_v = eval.mask_at(wx, wz);
+                if mask_v <= 0.02 {
+                    continue;
+                }
+                let n = world_fbm2(
+                    wx * layer.patch_scale + layer.seed_offset,
+                    wz * layer.patch_scale - layer.seed_offset,
+                    stand.stand.seed ^ 0x4D45_4144,
+                );
+                let edge = layer.patch_softness.max(0.001);
+                let threshold = 1.0 - layer.coverage.clamp(0.0, 1.0);
+                let patch_t = ((n - (threshold - edge)) / (2.0 * edge)).clamp(0.0, 1.0);
+                let patch_mask = patch_t * patch_t * (3.0 - 2.0 * patch_t);
+                if patch_mask <= 0.0 {
+                    continue;
+                }
+                let cover_above = cover_at_point(wx, wz, stems, grid, max_crown);
+                let slope = eval.slope_degrees_at(wx, wz);
+                let sample = NicheSample {
+                    light: (1.0 - cover_above).clamp(0.0, 1.0),
+                    moisture: eval.wetness_at(wx, wz, stand.stand.seed),
+                    slope_degrees: slope,
+                    wind_exposure: eval.wind_exposure_at(
+                        wx,
+                        wz,
+                        stand.stand.seed,
+                        stand.stand.wind_direction_degrees,
+                    ),
+                    drainage: (1.0 - slope / 55.0).clamp(0.0, 1.0),
+                };
+                let niche = layer
+                    .niche
+                    .as_ref()
+                    .map(|preference| preference.score(sample))
+                    .unwrap_or(1.0);
+                let accept = (mask_v * patch_mask * niche).clamp(0.0, 1.0);
+                if u64_to_unit(hash_u64(h ^ 0xBEEF)) > accept {
+                    continue;
+                }
+                instances.push(MeadowScatterInstance {
+                    position: [wx, eval.height_at(wx, wz), wz],
+                    yaw: u64_to_unit(hash_u64(h ^ 0x606)) * TAU,
+                    height: 0.8 + 0.45 * u64_to_unit(hash_u64(h ^ 0x707)),
+                    width: 0.75 + 0.45 * u64_to_unit(hash_u64(h ^ 0x808)),
+                    phase: u64_to_unit(hash_u64(h ^ 0x909)) * TAU,
+                    color_variation: u64_to_unit(hash_u64(h ^ 0xA0A)),
+                });
+            }
+        }
+        if !instances.is_empty() {
+            sets.push(MeadowScatterSet {
+                stratum_index,
+                stratum: layer.name.clone(),
+                prototype: layer.name.clone(),
+                instances,
+            });
+        }
+    }
+    sets
 }
 
 /// Pick a variant from `library` for a stratum candidate deterministically.
@@ -805,13 +936,32 @@ fn place_stand_stems(
                     }
                 }
             };
+            let niche_weight = stratum
+                .niche
+                .as_ref()
+                .map(|niche| {
+                    niche.score(NicheSample {
+                        light: (1.0 - cover_above).clamp(0.0, 1.0),
+                        moisture: wetness,
+                        slope_degrees: eval.slope_degrees_at(wx, wz),
+                        wind_exposure: eval.wind_exposure_at(
+                            wx,
+                            wz,
+                            stand.stand.seed,
+                            stand.stand.wind_direction_degrees,
+                        ),
+                        drainage: (1.0 - eval.slope_degrees_at(wx, wz) / 55.0).clamp(0.0, 1.0),
+                    })
+                })
+                .unwrap_or(1.0);
 
             let accept_prob = (mask_v
                 * pool_norm
                 * edge_density
                 * shrub_edge_boost
                 * light_weight
-                * moisture_weight)
+                * moisture_weight
+                * niche_weight)
                 .clamp(0.0, 1.0);
             if u64_to_unit(hash_u64(h ^ 0xBEEF)) > accept_prob {
                 continue;
@@ -1965,6 +2115,85 @@ impl Default for StandExportOptions {
     }
 }
 
+fn sanitize_meadow_name(name: &str) -> String {
+    let mut out = String::new();
+    let mut last_sep = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_sep = false;
+        } else if !last_sep {
+            out.push('_');
+            last_sep = true;
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "meadow".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn meadow_form_name(form: crate::geometric_meadow::MeadowForm) -> &'static str {
+    match form {
+        crate::geometric_meadow::MeadowForm::Grass => "grass",
+        crate::geometric_meadow::MeadowForm::Pampas => "pampas",
+        crate::geometric_meadow::MeadowForm::Wildflower => "wildflower",
+        crate::geometric_meadow::MeadowForm::Sedge => "sedge",
+    }
+}
+
+fn write_meadow_prototypes(
+    stand: &NatureStand,
+    out_dir: &Path,
+) -> Result<Vec<MeadowPrototypeManifest>, StandError> {
+    if stand.meadow_strata.is_empty() {
+        return Ok(Vec::new());
+    }
+    let directory = out_dir.join("meadow");
+    std::fs::create_dir_all(&directory)?;
+    let mut manifests = Vec::with_capacity(stand.meadow_strata.len());
+    for (index, meadow) in stand.meadow_strata.iter().enumerate() {
+        let Some(geometry) = &meadow.layer.geometry else {
+            continue;
+        };
+        let seed = stand.stand.seed
+            ^ ((index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+            ^ 0x6D65_6164_6F77;
+        let prototype = generate_geometric_prototype(&meadow.layer, geometry, seed);
+        let slug = sanitize_meadow_name(&meadow.layer.name);
+        let mut lod_manifests = Vec::with_capacity(prototype.lods.len());
+        for lod in &prototype.lods {
+            let rel = format!("meadow/{index:02}_{slug}_lod{}.glb", lod.index);
+            let config = ExportConfig {
+                metadata: Some(ExportMetadata {
+                    species_name: meadow.layer.name.clone(),
+                    scientific_name: stand.stand.biome.clone(),
+                    seed: Some(seed),
+                    lod_screen_heights: Vec::new(),
+                }),
+                ..ExportConfig::default()
+            };
+            export_mesh(&lod.mesh, &out_dir.join(&rel), &config)
+                .map_err(|e| StandError::Export(format!("{rel}: {e}")))?;
+            lod_manifests.push(MeadowPrototypeLodManifest {
+                index: lod.index,
+                file: rel,
+                vertex_count: lod.mesh.vertex_count(),
+                triangle_count: lod.mesh.triangle_count(),
+            });
+        }
+        manifests.push(MeadowPrototypeManifest {
+            name: meadow.layer.name.clone(),
+            stratum_index: index,
+            form: meadow_form_name(geometry.form).to_string(),
+            lods: lod_manifests,
+        });
+    }
+    Ok(manifests)
+}
+
 /// Export one or more tiles into `out_dir` and write `midori_stand.json`.
 pub fn generate_stand_tiles(
     stand: &NatureStand,
@@ -1982,6 +2211,7 @@ pub fn generate_stand_tiles(
         options.foliage_mode,
         options.write_library,
     )?;
+    let meadow_prototypes = write_meadow_prototypes(stand, out_dir)?;
 
     let mut tile_manifests = Vec::with_capacity(tiles.len());
     let mut tile_stats = Vec::with_capacity(tiles.len());
@@ -2001,7 +2231,7 @@ pub fn generate_stand_tiles(
         FoliageRenderMode::Opaque => "OPAQUE",
         FoliageRenderMode::Cutout => "MASK",
     };
-    let shared_materials = vec![
+    let mut shared_materials = vec![
         StandMaterialSlot {
             name: "stand_ground".to_string(),
             alpha_mode: "OPAQUE".to_string(),
@@ -2022,6 +2252,13 @@ pub fn generate_stand_tiles(
             },
         },
     ];
+    if !meadow_prototypes.is_empty() {
+        shared_materials.push(StandMaterialSlot {
+            name: "geometric_foliage".to_string(),
+            alpha_mode: "OPAQUE".to_string(),
+            role: "zero_alpha_geometric_meadow".to_string(),
+        });
+    }
 
     let manifest = StandManifest {
         schema_version: STAND_MANIFEST_SCHEMA_VERSION,
@@ -2037,6 +2274,7 @@ pub fn generate_stand_tiles(
                 .to_string(),
         shared_materials,
         library: library.variants.clone(),
+        meadow_prototypes,
         tiles: tile_manifests,
     };
 
@@ -2079,6 +2317,20 @@ fn write_single_stand_tile(
         }
         all_grid.insert(idx, s.wx, s.wz);
     }
+
+    let meadow_sets =
+        generate_meadow_scatter(stand, tile, tile_size, &eval, &stems, &all_grid, max_r);
+    let meadow_scatter = if meadow_sets.is_empty() {
+        None
+    } else {
+        let rel = format!("{tile_rel}/meadow_scatter.json");
+        std::fs::write(
+            out_dir.join(&rel),
+            serde_json::to_string_pretty(&meadow_sets)
+                .map_err(|e| StandError::Export(format!("meadow_scatter.json: {e}")))?,
+        )?;
+        Some(rel)
+    };
 
     // Export instances.json & instances.bin (strictly ordered for determinism)
     let mut instances: Vec<StandInstanceRecord> = stems
@@ -2361,6 +2613,7 @@ fn write_single_stand_tile(
             rasters: rasters_manifest,
             collision: col_rel,
             stats: stats_rel,
+            meadow_scatter,
         },
         live_stats,
     ))

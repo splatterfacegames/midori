@@ -943,6 +943,7 @@ fn submesh_outputs(mesh: &Mesh) -> Vec<SubmeshOutput> {
                 midori_core::MaterialType::Impostor => "impostor",
                 midori_core::MaterialType::UpperBark => "upper_bark",
                 midori_core::MaterialType::Organ => "organ",
+                midori_core::MaterialType::GeometricFoliage => "geometric_foliage",
             },
         })
         .collect()

@@ -54,6 +54,10 @@ pub enum MaterialType {
     /// Dedicated organ material (flowers, spikes, fruit, cones) with its own
     /// atlas and roughness (opt-in via `inflorescence.separate_material`)
     Organ,
+    /// Zero-alpha solid geometric meadow foliage. Always exported OPAQUE and
+    /// double-sided so curved grass/pampas/wildflower geometry never uses
+    /// alpha-cutout overdraw.
+    GeometricFoliage,
 }
 
 impl Mesh {

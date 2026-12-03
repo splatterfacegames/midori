@@ -8,6 +8,7 @@
 use crate::export::{ExportConfig, ExportMetadata, export_lod_meshes};
 use crate::generation::generate_tree;
 use crate::lod::{LodGenerationConfig, generate_lod_meshes_with_foliage_mode};
+use crate::nature::{GroundcoverLayer, NichePreference};
 use crate::opaque_foliage::{FoliageRenderMode, species_bark_color, species_foliage_colors};
 use crate::species::{GeneratorFamily, Species};
 use crate::textures::TextureSet;
@@ -63,6 +64,9 @@ pub struct NatureStand {
     pub stand: StandParams,
     #[serde(default)]
     pub strata: Vec<StratumParams>,
+    /// Opt-in zero-alpha geometric meadow strata scattered beneath the canopy.
+    #[serde(default, alias = "meadow", skip_serializing_if = "Vec::is_empty")]
+    pub meadow_strata: Vec<MeadowStratum>,
 }
 
 /// Asset header (`[asset]`).
@@ -123,6 +127,9 @@ pub struct StandParams {
     /// Static ecological condition (fire age, dieback).
     #[serde(default)]
     pub condition: StandCondition,
+    /// Wind direction used by niche-aware meadow and stratum placement.
+    #[serde(default)]
+    pub wind_direction_degrees: f32,
 }
 
 fn default_stand_seed() -> u64 {
@@ -281,9 +288,30 @@ pub struct StratumParams {
     /// Mark stratum as dead timber / standing stags (bare foliage).
     #[serde(default)]
     pub is_dead: bool,
+    /// Opt-in ecological niche preference for this stratum.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub niche: Option<NichePreference>,
     /// Species mix in this stratum.
     #[serde(default)]
     pub species: Vec<StandSpeciesEntry>,
+}
+
+/// One opt-in geometric meadow stratum inside a volumetric stand.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeadowStratum {
+    /// Groundcover layer describing the prototype, density, and niche.
+    #[serde(flatten)]
+    pub layer: GroundcoverLayer,
+    /// Target ground coverage used to derive clump density.
+    #[serde(default = "default_cover")]
+    pub cover: f32,
+    /// Minimum world-space spacing between meadow clumps.
+    #[serde(default = "default_meadow_spacing")]
+    pub min_spacing: f32,
+}
+
+fn default_meadow_spacing() -> f32 {
+    0.75
 }
 
 fn default_cover() -> f32 {
@@ -478,6 +506,57 @@ impl NatureStand {
                     "strata[{i}] ({}) species shares must sum > 0",
                     stratum.name
                 )));
+            }
+            if let Some(niche) = &stratum.niche {
+                niche
+                    .validate(&format!("strata[{i}].niche"))
+                    .map_err(StandError::Validation)?;
+            }
+        }
+        let mut meadow_names = std::collections::BTreeSet::new();
+        for (i, meadow) in self.meadow_strata.iter().enumerate() {
+            if meadow.layer.name.trim().is_empty()
+                || !meadow
+                    .layer
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return Err(StandError::Validation(format!(
+                    "meadow_strata[{i}].name must contain only ASCII letters, digits, '_' or '-'"
+                )));
+            }
+            if !meadow_names.insert(meadow.layer.name.clone()) {
+                return Err(StandError::Validation(format!(
+                    "duplicate meadow stratum name {:?}",
+                    meadow.layer.name
+                )));
+            }
+            if !(0.0..=1.0).contains(&meadow.cover) {
+                return Err(StandError::Validation(format!(
+                    "meadow_strata[{i}].cover must be in 0.0..=1.0"
+                )));
+            }
+            if !meadow.min_spacing.is_finite() || meadow.min_spacing <= 0.0 {
+                return Err(StandError::Validation(format!(
+                    "meadow_strata[{i}].min_spacing must be positive"
+                )));
+            }
+            if meadow.layer.geometry.is_none() {
+                return Err(StandError::Validation(format!(
+                    "meadow_strata[{i}] ({}) must declare a [meadow_strata.geometry] block",
+                    meadow.layer.name
+                )));
+            }
+            if let Some(geometry) = &meadow.layer.geometry {
+                geometry
+                    .validate(&format!("meadow_strata[{i}].geometry"))
+                    .map_err(StandError::Validation)?;
+            }
+            if let Some(niche) = &meadow.layer.niche {
+                niche
+                    .validate(&format!("meadow_strata[{i}].niche"))
+                    .map_err(StandError::Validation)?;
             }
         }
         Ok(())
@@ -1002,6 +1081,8 @@ pub struct StandTileManifest {
     pub rasters: StandTileRastersManifest,
     pub collision: String,
     pub stats: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meadow_scatter: Option<String>,
 }
 
 /// Shared material slot specification in `midori_stand.json`.
@@ -1010,6 +1091,44 @@ pub struct StandMaterialSlot {
     pub name: String,
     pub alpha_mode: String,
     pub role: String,
+}
+
+/// One LOD of an exported geometric meadow prototype.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeadowPrototypeLodManifest {
+    pub index: u32,
+    pub file: String,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+}
+
+/// Exported geometric meadow prototype referenced by a stand manifest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeadowPrototypeManifest {
+    pub name: String,
+    pub stratum_index: usize,
+    pub form: String,
+    pub lods: Vec<MeadowPrototypeLodManifest>,
+}
+
+/// One placed geometric meadow clump in a stand tile.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeadowScatterInstance {
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub height: f32,
+    pub width: f32,
+    pub phase: f32,
+    pub color_variation: f32,
+}
+
+/// Placements for one meadow stratum in a stand tile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeadowScatterSet {
+    pub stratum_index: usize,
+    pub stratum: String,
+    pub prototype: String,
+    pub instances: Vec<MeadowScatterInstance>,
 }
 
 /// Top-level volumetric stand package manifest (`midori_stand.json`).
@@ -1027,6 +1146,8 @@ pub struct StandManifest {
     pub cross_lod_stitch_rule: String,
     pub shared_materials: Vec<StandMaterialSlot>,
     pub library: Vec<StandVariantProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meadow_prototypes: Vec<MeadowPrototypeManifest>,
     pub tiles: Vec<StandTileManifest>,
 }
 

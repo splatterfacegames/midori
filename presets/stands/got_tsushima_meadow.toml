@@ -1,0 +1,189 @@
+# GoT Tsushima Meadow — hero oak/maple canopy over zero-alpha geometric meadow strata.
+# The floor patch supplies reusable meadow prototypes; the stand places its own
+# niche-aware meadow scatter beneath the actual placed tree canopy.
+
+[asset]
+kind = "nature_stand"
+name = "GoT Tsushima Meadow"
+
+[stand]
+biome = "tsushima_meadow"
+floor = "presets/nature/got_windswept_meadow.toml"
+seed = 8802
+variants_per_species_size = 1
+edge_width = 6.0
+exclude_trunk_clearance = 1.0
+wind_direction_degrees = 38.0
+
+[stand.condition]
+years_since_fire = 18.0
+dieback = 0.0
+
+[[strata]]
+name = "hero_canopy"
+cover = 0.26
+min_spacing = 8.0
+clump_radius = 14.0
+pattern = "clumped"
+under_tolerance = "neutral"
+
+  [[strata.species]]
+  preset = "presets/species/got_windswept_oak.toml"
+  share = 0.55
+  size_classes = { mature = 1.0 }
+
+  [[strata.species]]
+  preset = "presets/species/got_crimson_maple.toml"
+  share = 0.45
+  size_classes = { mature = 1.0 }
+
+# The meadow strata use the same zero-alpha geometric prototypes as the floor,
+# but are scattered by real canopy shade from the placed hero trees.
+[[meadow_strata]]
+name = "stand_wind_grass"
+kind = "grass"
+density = 0.86
+coverage = 0.94
+patch_scale = 0.10
+patch_softness = 0.34
+height = 0.58
+width = 0.046
+curl = 0.94
+color_base = "#2b3d17"
+color_tip = "#a8b852"
+cover = 0.90
+min_spacing = 0.65
+
+[meadow_strata.geometry]
+form = "grass"
+blade_count = 11
+lod0_vertices_per_blade = 7
+
+[meadow_strata.niche]
+light = [0.20, 1.0]
+moisture = [0.05, 0.92]
+slope_degrees = [0.0, 30.0]
+
+[[meadow_strata]]
+name = "stand_susuki_drifts"
+kind = "weed"
+density = 0.44
+coverage = 0.70
+patch_scale = 0.11
+patch_softness = 0.32
+height = 1.46
+width = 0.085
+color_base = "#46501f"
+color_tip = "#f3e3b0"
+cover = 0.72
+min_spacing = 0.95
+
+[meadow_strata.geometry]
+form = "pampas"
+plume_culms = 4
+plume_layers = 4
+
+[meadow_strata.niche]
+light = [0.52, 1.0]
+moisture = [0.0, 0.70]
+wind_exposure = [0.42, 1.0]
+slope_degrees = [0.0, 26.0]
+
+[[meadow_strata]]
+name = "stand_sedge_hollows"
+kind = "weed"
+density = 0.36
+coverage = 0.56
+patch_scale = 0.12
+patch_softness = 0.30
+height = 0.52
+width = 0.034
+curl = 0.82
+color_base = "#28421f"
+color_tip = "#7d9b4a"
+cover = 0.58
+min_spacing = 0.70
+
+[meadow_strata.geometry]
+form = "sedge"
+blade_count = 10
+
+[meadow_strata.niche]
+light = [0.0, 0.86]
+moisture = [0.48, 1.0]
+slope_degrees = [0.0, 20.0]
+
+[[meadow_strata]]
+name = "stand_oxeye_daisies"
+kind = "flower"
+density = 0.30
+coverage = 0.52
+patch_scale = 0.14
+patch_softness = 0.28
+height = 0.48
+width = 0.050
+curl = 0.18
+color_base = "#2e5529"
+color_tip = "#f6f2dc"
+cover = 0.50
+min_spacing = 0.80
+
+[meadow_strata.geometry]
+form = "wildflower"
+flower_count = 3
+petal_count = 11
+
+[meadow_strata.niche]
+light = [0.45, 1.0]
+moisture = [0.20, 0.85]
+slope_degrees = [0.0, 25.0]
+
+[[meadow_strata]]
+name = "stand_golden_bloom"
+kind = "flower"
+density = 0.24
+coverage = 0.46
+patch_scale = 0.15
+patch_softness = 0.28
+height = 0.42
+width = 0.046
+curl = 0.16
+color_base = "#33501f"
+color_tip = "#f2c14e"
+cover = 0.44
+min_spacing = 0.85
+
+[meadow_strata.geometry]
+form = "wildflower"
+flower_count = 3
+petal_count = 9
+
+[meadow_strata.niche]
+light = [0.50, 1.0]
+moisture = [0.10, 0.66]
+slope_degrees = [0.0, 24.0]
+
+[[meadow_strata]]
+name = "stand_crimson_accent"
+kind = "flower"
+density = 0.15
+coverage = 0.34
+patch_scale = 0.16
+patch_softness = 0.26
+height = 0.54
+width = 0.048
+curl = 0.20
+color_base = "#2d481e"
+color_tip = "#d94a3a"
+cover = 0.32
+min_spacing = 0.90
+
+[meadow_strata.geometry]
+form = "wildflower"
+flower_count = 2
+petal_count = 8
+
+[meadow_strata.niche]
+light = [0.40, 1.0]
+moisture = [0.34, 0.90]
+slope_degrees = [0.0, 22.0]

@@ -265,6 +265,7 @@ fn bake_view(
                         .as_ref()
                         .unwrap_or(&textures.bark_albedo)
                         .sample_wrap(u, v),
+                    MaterialType::GeometricFoliage => textures.leaf_card.sample_clamp(u, v),
                 };
                 texel[0] = (texel[0] * vc.x).clamp(0.0, 1.0);
                 texel[1] = (texel[1] * vc.y).clamp(0.0, 1.0);

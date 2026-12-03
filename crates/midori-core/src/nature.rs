@@ -51,6 +51,9 @@ pub struct NaturePatch {
     /// The loaded scatter mask (`from_file` loads `scatter_mask.path`; hosts may set it).
     #[serde(skip)]
     pub scatter_mask_data: Option<std::sync::Arc<ScatterMaskData>>,
+    /// Optional ecological fields (canopy shade / exposure) used by niche-aware layers.
+    #[serde(default)]
+    pub ecology: EcologyParams,
 }
 
 /// Asset-level metadata.
@@ -151,6 +154,119 @@ pub struct SoilCracks {
     pub depth: f32,
 }
 
+/// Optional ecological fields for niche-aware groundcover scatter.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct EcologyParams {
+    /// Strength of the procedural canopy-shade field (`0` = no shade).
+    #[serde(default)]
+    pub canopy_shade: f32,
+    /// Spatial frequency of canopy-shade patches.
+    #[serde(default = "default_ecology_scale")]
+    pub canopy_scale: f32,
+}
+
+impl Default for EcologyParams {
+    fn default() -> Self {
+        Self {
+            canopy_shade: 0.0,
+            canopy_scale: default_ecology_scale(),
+        }
+    }
+}
+
+fn default_ecology_scale() -> f32 {
+    0.085
+}
+
+/// Per-candidate ecological measurements used by niche preferences.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NicheSample {
+    /// Direct-light fraction (`1 - canopy_shade`).
+    pub light: f32,
+    /// Soil wetness (`0` dry .. `1` waterlogged).
+    pub moisture: f32,
+    /// Terrain slope in degrees.
+    pub slope_degrees: f32,
+    /// Wind exposure (`0` sheltered .. `1` exposed ridge).
+    pub wind_exposure: f32,
+    /// Drainage (`1` sheds water .. `0` collects water).
+    pub drainage: f32,
+}
+
+/// Optional ecological niche preference for a groundcover or stand stratum.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+pub struct NichePreference {
+    /// Preferred direct-light range `[min, max]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<[f32; 2]>,
+    /// Preferred soil-moisture range `[min, max]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<[f32; 2]>,
+    /// Preferred terrain-slope range in degrees `[min, max]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slope_degrees: Option<[f32; 2]>,
+    /// Preferred wind-exposure range `[min, max]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_exposure: Option<[f32; 2]>,
+    /// Preferred drainage range `[min, max]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drainage: Option<[f32; 2]>,
+}
+
+impl NichePreference {
+    /// Validate all authored ranges, returning a dotted-field error on failure.
+    pub fn validate(&self, prefix: &str) -> Result<(), String> {
+        for (name, range) in [
+            ("light", self.light),
+            ("moisture", self.moisture),
+            ("slope_degrees", self.slope_degrees),
+            ("wind_exposure", self.wind_exposure),
+            ("drainage", self.drainage),
+        ] {
+            if let Some([lo, hi]) = range
+                && (!lo.is_finite() || !hi.is_finite() || lo > hi)
+            {
+                return Err(format!(
+                    "{prefix}.{name} must be finite and ordered [min, max]"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Multiply a candidate's niche membership in `0..=1` (1 = ideal habitat).
+    pub fn score(&self, sample: NicheSample) -> f32 {
+        let mut score = 1.0_f32;
+        if let Some(range) = self.light {
+            score *= range_membership(sample.light, range);
+        }
+        if let Some(range) = self.moisture {
+            score *= range_membership(sample.moisture, range);
+        }
+        if let Some(range) = self.slope_degrees {
+            score *= range_membership(sample.slope_degrees, range);
+        }
+        if let Some(range) = self.wind_exposure {
+            score *= range_membership(sample.wind_exposure, range);
+        }
+        if let Some(range) = self.drainage {
+            score *= range_membership(sample.drainage, range);
+        }
+        score.clamp(0.0, 1.0)
+    }
+}
+
+fn range_membership(value: f32, [lo, hi]: [f32; 2]) -> f32 {
+    let softness = ((hi - lo).abs() * 0.35).max(0.08);
+    if value < lo {
+        (1.0 - (lo - value) / softness).clamp(0.02, 1.0)
+    } else if value > hi {
+        (1.0 - (value - hi) / softness).clamp(0.02, 1.0)
+    } else {
+        1.0
+    }
+}
+
 /// Groundcover layer list.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct GroundcoverConfig {
@@ -231,6 +347,12 @@ pub struct GroundcoverLayer {
     /// Build this layer's prototype as alpha cards from the species atlas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<CardParams>,
+    /// Opt-in zero-alpha 3D geometric meadow prototype (grass/pampas/wildflower/sedge).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<crate::geometric_meadow::GeometricMeadowConfig>,
+    /// Opt-in ecological niche preference for scatter placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub niche: Option<NichePreference>,
 }
 
 /// Shared wind metadata.
@@ -2253,6 +2375,8 @@ impl NaturePatch {
         validate_non_negative("soil.cracks.plate_density", self.soil.cracks.plate_density)?;
         validate_non_negative("soil.cracks.channel_width", self.soil.cracks.channel_width)?;
         validate_non_negative("soil.cracks.depth", self.soil.cracks.depth)?;
+        validate_unit("ecology.canopy_shade", self.ecology.canopy_shade)?;
+        validate_positive("ecology.canopy_scale", self.ecology.canopy_scale)?;
 
         for (index, layer) in self.groundcover.layers.iter().enumerate() {
             let prefix = format!("groundcover.layers[{index}]");
@@ -2273,6 +2397,16 @@ impl NaturePatch {
                 validate_positive(&format!("{prefix}.cards.card_width"), cards.card_width)?;
                 validate_non_negative(&format!("{prefix}.cards.loose"), cards.loose)?;
                 validate_unit(&format!("{prefix}.cards.normal_up"), cards.normal_up)?;
+            }
+            if let Some(geometry) = &layer.geometry {
+                geometry
+                    .validate(&format!("{prefix}.geometry"))
+                    .map_err(NaturePatchError::Validation)?;
+            }
+            if let Some(niche) = &layer.niche {
+                niche
+                    .validate(&format!("{prefix}.niche"))
+                    .map_err(NaturePatchError::Validation)?;
             }
         }
         validate_unit("patch.edge_fade", self.patch.edge_fade)?;
@@ -2567,23 +2701,28 @@ impl NaturePatch {
             .layers
             .iter()
             .enumerate()
-            .map(|(index, layer)| match (&layer.cards, &atlas) {
-                (Some(cards), Some(atlas)) => generate_card_prototype(
-                    layer,
-                    cards,
-                    atlas,
-                    self.patch.seed ^ ((index as u64 + 1) << 20),
-                ),
-                _ => match layer.kind {
-                    GroundcoverKind::Grass => generate_grass_prototype(layer),
-                    GroundcoverKind::Moss => generate_moss_prototype(layer),
-                    GroundcoverKind::Flower => generate_flower_prototype(layer),
-                    GroundcoverKind::Weed => generate_weed_prototype(layer),
-                    GroundcoverKind::Litter => generate_litter_prototype(layer),
-                    GroundcoverKind::Shrub => generate_shrub_prototype(layer),
-                    GroundcoverKind::Rock => generate_rock_prototype(layer),
-                    GroundcoverKind::Log => generate_log_prototype(layer),
-                },
+            .map(|(index, layer)| {
+                let seed = self.patch.seed ^ ((index as u64 + 1) << 20);
+                if let Some(geometry) = &layer.geometry {
+                    return crate::geometric_meadow::generate_geometric_prototype(
+                        layer, geometry, seed,
+                    );
+                }
+                match (&layer.cards, &atlas) {
+                    (Some(cards), Some(atlas)) => {
+                        generate_card_prototype(layer, cards, atlas, seed)
+                    }
+                    _ => match layer.kind {
+                        GroundcoverKind::Grass => generate_grass_prototype(layer),
+                        GroundcoverKind::Moss => generate_moss_prototype(layer),
+                        GroundcoverKind::Flower => generate_flower_prototype(layer),
+                        GroundcoverKind::Weed => generate_weed_prototype(layer),
+                        GroundcoverKind::Litter => generate_litter_prototype(layer),
+                        GroundcoverKind::Shrub => generate_shrub_prototype(layer),
+                        GroundcoverKind::Rock => generate_rock_prototype(layer),
+                        GroundcoverKind::Log => generate_log_prototype(layer),
+                    },
+                }
             })
             .collect()
     }
@@ -2736,6 +2875,55 @@ impl TerrainField {
             moss: self.moss_mask_at(x, z),
             wetness: self.wetness_mask_at(x, z),
             crack: self.crack_mask_at(x, z),
+        }
+    }
+
+    /// Sample the ecological niche fields at world-space X/Z.
+    ///
+    /// Canopy shade comes from the patch's opt-in `[ecology]` field; wind
+    /// exposure combines windward aspect, local ridge noise, and elevation.
+    pub fn niche_at(&self, x: f32, z: f32) -> NicheSample {
+        let normal = self.normal_at(x, z);
+        let slope_degrees = normal.y.clamp(-1.0, 1.0).acos().to_degrees();
+        let moisture = self.wetness_mask_at(x, z);
+        let drainage = (1.0 - slope_degrees / 55.0).clamp(0.0, 1.0);
+
+        let ecology = self.patch.ecology;
+        let shade = if ecology.canopy_shade > 0.0 {
+            let n = fbm(
+                x * ecology.canopy_scale + 13.7,
+                z * ecology.canopy_scale - 7.1,
+                self.patch.patch.seed ^ 0xCA00,
+            );
+            let patch = smoothstep(0.30, 0.72, n);
+            (ecology.canopy_shade * patch).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let light = (1.0 - shade).clamp(0.0, 1.0);
+
+        let direction = self.patch.wind.direction_degrees.to_radians();
+        let wind_from = Vec3::new(-direction.sin(), 0.0, -direction.cos());
+        let windward = (normal.dot(wind_from) * 0.5 + 0.5).clamp(0.0, 1.0);
+        let ridge = fbm(
+            x * 0.035 + 5.2,
+            z * 0.035 - 9.1,
+            self.patch.patch.seed ^ 0x771D,
+        );
+        let height_norm = if self.patch.soil.mound_height > 0.01 {
+            (self.height_at(x, z) / (self.patch.soil.mound_height * 1.5)).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let wind_exposure =
+            (0.10 + 0.55 * windward + 0.50 * ridge + 0.20 * (height_norm - 0.5)).clamp(0.0, 1.0);
+
+        NicheSample {
+            light,
+            moisture,
+            slope_degrees,
+            wind_exposure,
+            drainage,
         }
     }
 
@@ -3194,19 +3382,29 @@ impl TerrainField {
         for _ in 0..candidates {
             let x = rng.range(-half, half);
             let z = rng.range(-half, half);
-            let mask = match layer.kind {
-                GroundcoverKind::Grass => self.grass_density_at(x, z),
-                GroundcoverKind::Moss => self.moss_mask_at(x, z) * layer.density.clamp(0.0, 1.0),
-                GroundcoverKind::Flower
-                | GroundcoverKind::Weed
-                | GroundcoverKind::Litter
-                | GroundcoverKind::Shrub
-                | GroundcoverKind::Rock
-                | GroundcoverKind::Log => self
-                    .layer_mask_at(layer.kind, x, z)
-                    .map(|(_, mask)| mask * layer.density.clamp(0.0, 1.0))
-                    .unwrap_or(0.0),
+            let opt_in_layer = layer.geometry.is_some() || layer.niche.is_some();
+            let mut mask = if opt_in_layer {
+                self.layer_own_mask_at(layer_index, layer, x, z) * layer.density.clamp(0.0, 1.0)
+            } else {
+                match layer.kind {
+                    GroundcoverKind::Grass => self.grass_density_at(x, z),
+                    GroundcoverKind::Moss => {
+                        self.moss_mask_at(x, z) * layer.density.clamp(0.0, 1.0)
+                    }
+                    GroundcoverKind::Flower
+                    | GroundcoverKind::Weed
+                    | GroundcoverKind::Litter
+                    | GroundcoverKind::Shrub
+                    | GroundcoverKind::Rock
+                    | GroundcoverKind::Log => self
+                        .layer_mask_at(layer.kind, x, z)
+                        .map(|(_, mask)| mask * layer.density.clamp(0.0, 1.0))
+                        .unwrap_or(0.0),
+                }
             };
+            if let Some(niche) = &layer.niche {
+                mask *= niche.score(self.niche_at(x, z));
+            }
 
             let mask = match &self.patch.scatter_mask_data {
                 Some(data) => mask * data.sample(x, z),
@@ -3268,6 +3466,26 @@ impl TerrainField {
             kind: layer.kind,
             chunks,
         }
+    }
+
+    fn layer_own_mask_at(
+        &self,
+        layer_index: usize,
+        layer: &GroundcoverLayer,
+        x: f32,
+        z: f32,
+    ) -> f32 {
+        let seed = self.patch.patch.seed
+            ^ layer_seed(layer.kind)
+            ^ ((layer_index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let n = fbm(
+            x * layer.patch_scale + layer.seed_offset,
+            z * layer.patch_scale - layer.seed_offset,
+            seed,
+        );
+        let edge = layer.patch_softness.max(0.001);
+        let threshold = lerp(1.0 + edge, -edge, layer.coverage);
+        (smoothstep(threshold - edge, threshold + edge, n) * self.edge_taper(x, z)).clamp(0.0, 1.0)
     }
 
     fn layer_mask_at(

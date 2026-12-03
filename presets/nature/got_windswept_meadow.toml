@@ -1,0 +1,238 @@
+# GoT Windswept Meadow — zero-alpha 3D geometric grass, susuki plumes and wildflowers.
+# Opt-in geometric prototypes and ecological niche scatter; legacy patches are unaffected.
+
+[asset]
+kind = "nature_patch"
+name = "GoT Windswept Meadow"
+units = "meters"
+
+[patch]
+size = 24.0
+seed = 8801
+biome = "tsushima_meadow"
+tags = ["got", "meadow", "susuki", "pampas", "geometric", "wildflower"]
+
+[soil]
+profile = "volcanic_loam"
+mound_scale = 0.075
+mound_height = 0.34
+mound_coverage = 0.88
+relief_scale = 0.42
+relief_strength = 0.30
+wetness_coverage = 0.30
+wetness_scale = 0.09
+wetness_edge = 0.22
+
+[ecology]
+canopy_shade = 0.18
+canopy_scale = 0.085
+
+[groundcover.card_atlas]
+cell = 256
+base = "#34481c"
+tips = ["#a8b852", "#dfd494", "#8da442", "#d6c87e"]
+
+# Dense curved V-ribbed zero-alpha grass sward.
+[[groundcover.layers]]
+kind = "grass"
+name = "wind_swept_sward"
+density = 0.95
+coverage = 0.96
+patch_scale = 0.09
+patch_softness = 0.34
+height = 0.58
+width = 0.046
+curl = 0.94
+color_base = "#2b3d17"
+color_tip = "#a8b852"
+
+[groundcover.layers.geometry]
+form = "grass"
+blade_count = 11
+lod0_vertices_per_blade = 7
+
+[groundcover.layers.niche]
+light = [0.20, 1.0]
+moisture = [0.05, 0.92]
+slope_degrees = [0.0, 30.0]
+
+# Sweeping silver-gold susuki drifts on bright wind-exposed swells.
+[[groundcover.layers]]
+kind = "weed"
+name = "susuki_pampas_drifts"
+density = 0.46
+coverage = 0.72
+patch_scale = 0.11
+patch_softness = 0.32
+height = 1.46
+width = 0.085
+color_base = "#46501f"
+color_tip = "#f3e3b0"
+
+[groundcover.layers.geometry]
+form = "pampas"
+plume_culms = 4
+plume_layers = 4
+
+[groundcover.layers.niche]
+light = [0.52, 1.0]
+moisture = [0.0, 0.70]
+wind_exposure = [0.42, 1.0]
+slope_degrees = [0.0, 26.0]
+
+# Fine arching sedges in damp hollows and shaded under-canopy rings.
+[[groundcover.layers]]
+kind = "weed"
+name = "meadow_sedge_hollows"
+density = 0.38
+coverage = 0.58
+patch_scale = 0.12
+patch_softness = 0.30
+height = 0.52
+width = 0.034
+curl = 0.82
+color_base = "#28421f"
+color_tip = "#7d9b4a"
+
+[groundcover.layers.geometry]
+form = "sedge"
+blade_count = 10
+
+[groundcover.layers.niche]
+light = [0.0, 0.86]
+moisture = [0.48, 1.0]
+slope_degrees = [0.0, 20.0]
+
+# White oxeye daisies in sunny meadow pockets.
+[[groundcover.layers]]
+kind = "flower"
+name = "oxeye_daisies"
+density = 0.34
+coverage = 0.56
+patch_scale = 0.14
+patch_softness = 0.28
+height = 0.48
+width = 0.050
+curl = 0.18
+color_base = "#2e5529"
+color_tip = "#f6f2dc"
+
+[groundcover.layers.geometry]
+form = "wildflower"
+flower_count = 3
+petal_count = 11
+
+[groundcover.layers.niche]
+light = [0.45, 1.0]
+moisture = [0.20, 0.85]
+slope_degrees = [0.0, 25.0]
+
+# Golden meadow blooms on better-drained sunny ground.
+[[groundcover.layers]]
+kind = "flower"
+name = "golden_meadow_bloom"
+density = 0.28
+coverage = 0.50
+patch_scale = 0.15
+patch_softness = 0.28
+height = 0.42
+width = 0.046
+curl = 0.16
+color_base = "#33501f"
+color_tip = "#f2c14e"
+
+[groundcover.layers.geometry]
+form = "wildflower"
+flower_count = 3
+petal_count = 9
+
+[groundcover.layers.niche]
+light = [0.50, 1.0]
+moisture = [0.10, 0.66]
+slope_degrees = [0.0, 24.0]
+
+# Subtle crimson accents in slightly richer pockets.
+[[groundcover.layers]]
+kind = "flower"
+name = "crimson_meadow_accent"
+density = 0.17
+coverage = 0.36
+patch_scale = 0.16
+patch_softness = 0.26
+height = 0.54
+width = 0.048
+curl = 0.20
+color_base = "#2d481e"
+color_tip = "#d94a3a"
+
+[groundcover.layers.geometry]
+form = "wildflower"
+flower_count = 2
+petal_count = 8
+
+[groundcover.layers.niche]
+light = [0.40, 1.0]
+moisture = [0.34, 0.90]
+slope_degrees = [0.0, 22.0]
+
+# Mossy shaded floor; legacy moss stays available for engine overlay routing.
+[[groundcover.layers]]
+kind = "moss"
+name = "shaded_moss_carpet"
+density = 0.30
+coverage = 0.46
+patch_scale = 0.13
+patch_softness = 0.30
+height = 0.06
+width = 0.10
+color_base = "#1d3216"
+color_tip = "#4d7130"
+
+[groundcover.layers.niche]
+light = [0.0, 0.62]
+moisture = [0.42, 1.0]
+
+[wind]
+strength = 0.88
+speed = 2.4
+direction_degrees = 38
+gust_scale = 0.55
+flutter = 0.85
+
+[profiles.mobile]
+tile_size = 16.0
+terrain_resolution = 64
+lod0_max_triangles = 512
+lod1_max_triangles = 192
+lod2_max_triangles = 64
+lod0_max_distance = 10.0
+lod1_max_distance = 24.0
+lod2_max_distance = 48.0
+material_slots = 1
+max_instances_per_tile = 65536
+max_instances_per_chunk = 16384
+density_scale = 0.70
+cull_start = 24.0
+cull_end = 48.0
+shadows = false
+grass_collision = false
+moss_collision = false
+
+[profiles.console]
+tile_size = 32.0
+terrain_resolution = 128
+lod0_max_triangles = 1024
+lod1_max_triangles = 384
+lod2_max_triangles = 128
+lod0_max_distance = 18.0
+lod1_max_distance = 44.0
+lod2_max_distance = 96.0
+material_slots = 1
+max_instances_per_tile = 65536
+max_instances_per_chunk = 16384
+density_scale = 1.0
+cull_start = 44.0
+cull_end = 96.0
+shadows = false
+grass_collision = false
+moss_collision = false

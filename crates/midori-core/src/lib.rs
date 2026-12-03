@@ -35,6 +35,7 @@ pub mod constants;
 pub mod error;
 pub mod export;
 pub mod generation;
+pub mod geometric_meadow;
 pub mod impostor;
 pub mod leaves;
 pub mod lod;
@@ -69,6 +70,11 @@ pub use generation::{
     GenerationBudget, GenerationError, GenerationEstimate, estimate_tree, generate_tree,
     generate_tree_with_budget,
 };
+pub use geometric_meadow::{
+    GRASS_BLADES_PER_CLUMP, GRASS_LOD0_VERTICES_PER_BLADE, GRASS_LOD1_VERTICES_PER_BLADE,
+    GeometricMeadowConfig, MeadowForm, build_grass_clump, build_pampas_clump, build_sedge_clump,
+    build_wildflower_clump, generate_geometric_prototype, generate_meadow_prototype,
+};
 pub use impostor::{Impostor, bake_impostor};
 pub use leaves::{LeafConfig, add_leaves_to_tree, generate_leaf_mesh, place_leaves};
 pub use lod::{
@@ -78,15 +84,15 @@ pub use lod::{
 pub use mesh::{MaterialType, Mesh, Submesh, Vertex};
 pub use mesh_builder::{MeshBuilder, MeshConfig, build_mesh, build_mesh_with_config};
 pub use nature::{
-    AxisConventions, GroundcoverConfig, GroundcoverKind, GroundcoverLayer, GroundcoverPrototype,
-    GroundcoverPrototypeLod, GroundcoverPrototypeLodManifest, GroundcoverPrototypeManifest,
-    MapChannel, MaskSample, MaterialSlotManifest, NatureAssetInfo, NatureExportManifest,
-    NatureMapSet, NaturePackageConfig, NaturePackageSummary, NaturePackageValidationReport,
-    NaturePatch, NaturePatchError, NatureProfile, NatureProfiles, NormalConventions, PatchParams,
-    ScatterBinaryFileManifest, ScatterBinaryFormatManifest, ScatterChunk, ScatterInstance,
-    ScatterManifest, ScatterSet, SoilCracks, SoilParams, TerrainField, TerrainManifest,
-    TerrainSample, UnityImportHints, UnrealImportHints, WindPackingManifest, WindParams,
-    validate_nature_package,
+    AxisConventions, EcologyParams, GroundcoverConfig, GroundcoverKind, GroundcoverLayer,
+    GroundcoverPrototype, GroundcoverPrototypeLod, GroundcoverPrototypeLodManifest,
+    GroundcoverPrototypeManifest, MapChannel, MaskSample, MaterialSlotManifest, NatureAssetInfo,
+    NatureExportManifest, NatureMapSet, NaturePackageConfig, NaturePackageSummary,
+    NaturePackageValidationReport, NaturePatch, NaturePatchError, NatureProfile, NatureProfiles,
+    NichePreference, NicheSample, NormalConventions, PatchParams, ScatterBinaryFileManifest,
+    ScatterBinaryFormatManifest, ScatterChunk, ScatterInstance, ScatterManifest, ScatterSet,
+    SoilCracks, SoilParams, TerrainField, TerrainManifest, TerrainSample, UnityImportHints,
+    UnrealImportHints, WindPackingManifest, WindParams, validate_nature_package,
 };
 pub use opaque_foliage::FoliageRenderMode;
 pub use organs::{Organ, OrganKind};
@@ -106,7 +112,8 @@ pub use species::{
 };
 pub use species::{Species, SpeciesError, SpeciesFieldError};
 pub use stand::{
-    MoistureZone, NatureStand, STAND_INSTANCE_RECORD_BYTES, STAND_INSTANCES_MAGIC,
+    MeadowPrototypeLodManifest, MeadowPrototypeManifest, MeadowScatterInstance, MeadowScatterSet,
+    MeadowStratum, MoistureZone, NatureStand, STAND_INSTANCE_RECORD_BYTES, STAND_INSTANCES_MAGIC,
     STAND_INSTANCES_VERSION, STAND_MANIFEST_SCHEMA_VERSION, SizeClass, StandAssetInfo, StandBudget,
     StandCanopyHeightfield, StandCollisionCapsule, StandCollisionFile, StandCondition, StandError,
     StandInstanceRecord, StandLibrary, StandManifest, StandMaterialSlot, StandParams, StandPattern,

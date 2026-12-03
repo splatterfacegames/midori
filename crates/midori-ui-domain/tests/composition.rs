@@ -100,6 +100,7 @@ fn assert_reopened(result: &TreeResult) {
                 MaterialType::Impostor => "impostor",
                 MaterialType::UpperBark => "upper_bark",
                 MaterialType::Organ => "organ",
+                MaterialType::GeometricFoliage => "geometric_foliage",
             };
             let name = primitive.material().name().unwrap_or_default();
             if range.material == MaterialType::Impostor {

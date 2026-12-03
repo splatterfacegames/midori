@@ -703,6 +703,17 @@ fn build_gltf_json(
     let textured = config.textures.is_some();
     let leaf_roughness = config.leaf_roughness.unwrap_or(0.6);
     let organ_roughness = config.organ_roughness.unwrap_or(0.72);
+    let has_geometric = meshes.iter().any(|m| {
+        m.submeshes
+            .iter()
+            .any(|s| s.material == MaterialType::GeometricFoliage)
+    });
+    let has_leaf_submesh = meshes.iter().any(|m| {
+        m.submeshes
+            .iter()
+            .any(|s| s.material == MaterialType::Leaves)
+    });
+    let geometric_only_foliage = has_geometric && !has_leaf_submesh;
     let mut impostor_material: Vec<Option<usize>> = Vec::with_capacity(meshes.len());
     let mut next_material = 2;
     let mut shared_untextured: Option<usize> = None;
@@ -747,6 +758,13 @@ fn build_gltf_json(
             .any(|s| s.material == MaterialType::Organ)
     });
     let organ_material = if has_organ {
+        let idx = next_material;
+        next_material += 1;
+        Some(idx)
+    } else {
+        None
+    };
+    let geometric_material = if has_geometric {
         let idx = next_material;
         next_material += 1;
         Some(idx)
@@ -885,6 +903,7 @@ fn build_gltf_json(
                     MaterialType::Impostor => impostor_material[mesh_i].unwrap_or(1),
                     MaterialType::UpperBark => upper_bark_material.unwrap_or(0),
                     MaterialType::Organ => organ_material.unwrap_or(1),
+                    MaterialType::GeometricFoliage => geometric_material.unwrap_or(1),
                 };
                 prims.push(json!({
                     "attributes": attributes,
@@ -959,7 +978,7 @@ fn build_gltf_json(
                 "doubleSided": false
             })
         },
-        if config.opaque_foliage {
+        if config.opaque_foliage || geometric_only_foliage {
             json!({
                 "name": "leaves",
                 "pbrMetallicRoughness": {
@@ -967,7 +986,7 @@ fn build_gltf_json(
                     "metallicFactor": 0.0,
                     "roughnessFactor": leaf_roughness
                 },
-                "doubleSided": false
+                "doubleSided": true
             })
         } else if textured {
             json!({
@@ -1124,6 +1143,25 @@ fn build_gltf_json(
                 "alphaCutoff": 0.5
             })
         });
+    }
+    if geometric_material.is_some() {
+        materials.push(json!({
+            "name": "geometric_foliage",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                "metallicFactor": 0.0,
+                "roughnessFactor": 0.9
+            },
+            "doubleSided": true,
+            "extras": {
+                "midori": {
+                    "shading_model": "geometric_meadow",
+                    "zero_alpha": true,
+                    "wind_phase": "TEXCOORD_1.x",
+                    "wind_stiffness": "TEXCOORD_1.y"
+                }
+            }
+        }));
     }
 
     let image_index = |name: &str| images.iter().position(|image| image.name == name);
