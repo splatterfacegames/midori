@@ -99,7 +99,42 @@
 
 ---
 
-### Step 4 — GoT Lookdev Renderer Upgrade & Visual Sign-Off
+### Step 3B — GoT Meadow & Oak Visual Polish
+- **Lane:** `code`
+- **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
+- **Status:** `[ ]`
+- **Deliverables:**
+  1. Soften and curve `susuki_pampas` plumes in `geometric_meadow.rs` + `got_windswept_meadow.toml` / `got_tsushima_meadow.toml` so they arch gracefully downwind (`0.95–1.30m`) with bright silky silver-cream backlit plume tips (`COLOR_0.b >= 0.88` on plume fronds) over a lush `0.35–0.55m` emerald-gold grass sward.
+  2. Trim the lone low-hanging outlier twig puff on `got_windswept_oak.toml` and deepen oak bark albedo one notch toward aged charcoal-umber.
+
+---
+
+### Step 3C — Pacific Northwest (PNW) Temperate Rainforest Biome Pack (PS5 AAA)
+- **Lane:** `code`
+- **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
+- **Status:** `[ ]`
+- **Depends On:** Step 3B
+- **Deliverables:**
+  1. **3 Hero PNW Tree Presets + 3D-Baked Conifer/Cedar/Bigleaf Bough Sprays:**
+     - `presets/species/pnw_douglas_fir.toml` (*Pseudotsuga menziesii* — soaring Cascadia conifer, deep furrowed mossy bark, tiered horizontal 3D-baked needle-spray `DomedBough` boughs).
+     - `presets/species/pnw_western_red_cedar.toml` (*Thuja plicata* — fluted buttress ancient giant, cinnamon fibrous bark + lush green moss coating, sweeping J-curved pendulous cedar-frond sprays).
+     - `presets/species/pnw_bigleaf_maple.toml` (*Acer macrophyllum* — Hoh Rainforest sprawling moss-draped space-colonization scaffold limbs with huge 5-lobed maple `DomedBough` clouds).
+  2. **Zero-Alpha 3D PNW Ground Flora (`geometric_meadow.rs`):**
+     - `GeometricFern` (Western Sword Fern *Polystichum munitum* — radiating 12–18 arching 3D notched pinnate fronds, zero alpha-mask).
+     - `GeometricSalal` (low evergreen salal/huckleberry understorey shrub with glossy oval leaves).
+     - `GeometricMossHummock` (cushioned rainforest moss mounds + wood-sorrel/oxalis accents).
+  3. **PNW Nature Patch & Volumetric Old-Growth Stand:**
+     - `presets/nature/pnw_rainforest_floor.toml` (damp humus/needle-duff soil + ecological sword fern, salal, moss, wood-sorrel, sedge scatter).
+     - `presets/stands/pnw_old_growth_rainforest.toml` (multi-stratum Douglas Fir + Western Red Cedar + Bigleaf Maple + 3D rainforest floor).
+- **Check Commands:**
+  - `cargo test --workspace`
+  - `cargo clippy --workspace --all-targets -- -D warnings`
+  - `midori nature` + `validate-nature` on `pnw_rainforest_floor.toml`
+  - `midori stand` + `validate-stand` on `pnw_old_growth_rainforest.toml`
+
+---
+
+### Step 4 — GoT & PNW Lookdev Renderer Upgrade & Visual Sign-Off
 - **Lane:** `visual`
 - **Surface:** `agy` (`dispatch-visual`)
 - **Status:** `[ ]`
@@ -110,31 +145,25 @@
   - `apps/desktop/src/App.tsx`
   - `apps/desktop/src/panels/PreviewPanel.tsx`
 - **Deliverables:**
-  1. **Step 4A (Parallel with Step 1):** Upgrade `FoliageViewport.tsx` shader & atmosphere stack:
-     - Coherent **travelling gust wind-wave field** (2D scrolling macro wave + turbulence ripple shared across grass, canopy, and branches, with directional leaf-flip specular glint).
-     - View-dependent **foliage subsurface translucency** + **canopy sky-visibility** ambient occlusion shading + bark moss/coating shader hook.
-     - **Scrolling volumetric cloud shadows** drifting across terrain and foliage, aerial perspective height mist, alpha-to-coverage / MSAA anti-shimmer, and AgX/ACES filmic grading with a **Tsushima Golden** lighting mood.
-  2. **Step 4B (After Steps 1–3 land):** Wire the new `midori-wasm` baked maps, 3D sky-visibility, and 3D geometric meadow into `FoliageViewport.tsx`; render live WebGL + Blender Cycles comparison frames against Ghost of Tsushima / `valley.kogus.dev` and iterate visually until approved.
-- **Check Commands:**
-  - `npm test` (Vitest)
-  - Visual screenshot sign-off in `agy`
+  1. **Step 4A (Done — `73efb8f`):** Upgraded `FoliageViewport.tsx` with Tsushima golden mood, `AgX`, drifting volumetric sky clouds & synchronized ground cloud shadows, coherent travelling gust wind waves, canopy sky-visibility cooling, backlit SSS, and aerial height mist.
+  2. **Step 4B (After Step 5 lands):** Add a **PNW Rainforest Mist** lighting mood, wire the new `midori-wasm` baked maps, 3D sky-visibility, and 3D geometric GoT + PNW presets into the live workbench; render Blender Cycles + WebGL sign-off frames.
 
 ---
 
-### Step 5 — WASM Bindings, Engine Importers & Preset Rollout
+### Step 5 — WASM Bindings, WASM Bundle Rebuild & Godot/glTF Docs
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
 - **Status:** `[ ]`
-- **Depends On:** Step 4
+- **Depends On:** Step 3C
 - **Allowed Files:**
   - `crates/midori-wasm/src/lib.rs`
-  - `integrations/unity/Editor/MidoriNaturePackageImporter.cs`
-  - `integrations/unreal/midori_nature_importer.py`
+  - `apps/desktop/src/wasm/`
+  - `apps/desktop/src/presets.ts`
   - `docs/botanical-generators.md`
   - `docs/aaa-foliage.md` (new)
 - **Deliverables:**
-  1. Expose new baked maps (`leaf_back_albedo`, `leaf_roughness_transmission`, `bark_coating`), 3D `sky_visibility` volume metadata, and geometric meadow prototypes through `midori-wasm`.
-  2. Update Unity and Unreal importers to wire transmission/thickness, bark coating, and geometric grass wind vertex attributes cleanly; document Godot 4 reference shader mapping in `docs/aaa-foliage.md`.
+  1. Expose new baked maps (`leaf_back_albedo`, `leaf_roughness_transmission`, `bark_coating`), 3D `sky_visibility` volume metadata, and geometric meadow/rainforest prototypes through `midori-wasm` and register the new GoT & PNW presets in `apps/desktop/src/presets.ts`.
+  2. Document the glTF 2.0 botanical optics contract & Godot 4 reference shader mapping in `docs/aaa-foliage.md`. (Unity & Unreal importers explicitly out of scope.)
 - **Check Commands:**
   - `cargo test --workspace`
   - `cargo clippy --workspace --all-targets -- -D warnings`
