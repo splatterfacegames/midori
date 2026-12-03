@@ -49,6 +49,7 @@
           "type": "string",
           "enum": [
             "weber_penn",
+            "space_colonization",
             "dichotomous",
             "topiary",
             "floral_shrub",
@@ -63,6 +64,137 @@
         },
         "notes": {
           "type": "string"
+        }
+      }
+    },
+    "growth": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in biological space-colonization growth and organic bark/junction controls (generator.family = space_colonization)",
+      "properties": {
+        "attractor_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 600,
+          "description": "Number of crown attractor points"
+        },
+        "influence_radius": {
+          "type": "number",
+          "minimum": 0,
+          "default": 3.0,
+          "description": "Distance within which an attractor pulls a growing tip"
+        },
+        "kill_radius": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.45,
+          "description": "Distance at which an attractor is consumed; must be smaller than influence_radius"
+        },
+        "step_length": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.35,
+          "description": "Length of one growth step in meters"
+        },
+        "phototropism": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
+        },
+        "wind_vector": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [0.0, 0.0, 0.0]
+        },
+        "wind_strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0.0
+        },
+        "gravitropism": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "default": 0.08,
+          "description": "Positive droops, negative lifts"
+        },
+        "crown_windows": {
+          "type": "array",
+          "default": [],
+          "description": "Spherical negative-space carve volumes inside the crown",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "center": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "default": [0.0, 0.0, 0.0]
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0,
+                "default": 0.8
+              }
+            }
+          }
+        },
+        "pipe_model_exponent": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 2.0
+        },
+        "gnarl_frequency": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0
+        },
+        "gnarl_amplitude": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0
+        },
+        "twig_density": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "root_buttress_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 5
+        },
+        "root_buttress_flare": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4,
+          "default": 1.45
+        },
+        "root_buttress_height": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0
+        },
+        "branch_collar_swell": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2.5,
+          "default": 1.35
         }
       }
     },

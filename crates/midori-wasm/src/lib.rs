@@ -880,6 +880,7 @@ impl SpeciesMetadata {
 fn generator_family_name(family: GeneratorFamily) -> &'static str {
     match family {
         GeneratorFamily::WeberPenn => "weber_penn",
+        GeneratorFamily::SpaceColonization => "space_colonization",
         GeneratorFamily::Dichotomous => "dichotomous",
         GeneratorFamily::Topiary => "topiary",
         GeneratorFamily::FloralShrub => "floral_shrub",

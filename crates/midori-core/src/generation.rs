@@ -9,7 +9,8 @@ use crate::{
     math::*,
     rng::Rng,
     species::{
-        BranchParams, BranchRadiusModel, CrownShape, GeneratorFamily, Species, TaperProfile,
+        BranchParams, BranchRadiusModel, CrownShape, GeneratorFamily, GrowthParams, Species,
+        TaperProfile,
     },
     tree::*,
 };
@@ -65,6 +66,9 @@ pub struct GenerationEstimate {
 
 /// Estimate a species' worst-case generation cost without building geometry.
 pub fn estimate_tree(species: &Species) -> GenerationEstimate {
+    if species.generator.family == GeneratorFamily::SpaceColonization {
+        return crate::space_colonization::estimate_space_colonization(species);
+    }
     if matches!(
         species.generator.family,
         GeneratorFamily::Topiary
@@ -1836,6 +1840,13 @@ impl<'a> DichotomousGenerator<'a> {
     }
 }
 
+/// Build the curved trunk skeleton used by the space-colonization family.
+/// Kept crate-visible so the biological generator can reuse the established
+/// trunk craft without duplicating its deterministic curve/recovery logic.
+pub(crate) fn space_colonization_trunk(species: &Species, seed: u64) -> Stem {
+    TreeGenerator::new(species, seed, GenerationBudget::default()).generate_trunk()
+}
+
 fn transport_axis(axis: Vec3, direction: Vec3) -> Vec3 {
     let dir = direction.try_normalize().unwrap_or(Vec3::Y);
     let projected = axis - dir * axis.dot(dir);
@@ -1928,7 +1939,10 @@ pub fn generate_tree_with_budget(
     seed: u64,
     budget: &GenerationBudget,
 ) -> Result<Tree, GenerationError> {
-    match species.generator.family {
+    let mut tree = match species.generator.family {
+        GeneratorFamily::SpaceColonization => {
+            crate::space_colonization::generate_space_colonization(species, seed, *budget)
+        }
         GeneratorFamily::Dichotomous => {
             DichotomousGenerator::new(species, seed, *budget).generate()
         }
@@ -1943,7 +1957,11 @@ pub fn generate_tree_with_budget(
         | GeneratorFamily::Cactus
         | GeneratorFamily::PadChain
         | GeneratorFamily::Custom => TreeGenerator::new(species, seed, *budget).generate(),
-    }
+    }?;
+    tree.growth = species.growth.clone().or_else(|| {
+        (species.generator.family == GeneratorFamily::SpaceColonization).then(GrowthParams::default)
+    });
+    Ok(tree)
 }
 
 #[cfg(test)]

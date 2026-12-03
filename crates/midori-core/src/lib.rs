@@ -47,6 +47,7 @@ pub mod organs;
 pub mod ornamental;
 pub mod rng;
 pub mod rosette;
+pub mod space_colonization;
 pub mod species;
 pub mod stand;
 pub mod stand_gen;
@@ -85,10 +86,11 @@ pub use nature::{
 pub use opaque_foliage::FoliageRenderMode;
 pub use organs::{Organ, OrganKind};
 pub use rng::Rng;
+pub use space_colonization::generate_space_colonization;
 pub use species::{
-    BarkStyle, ControlGroup, ControlSpec, FloralHabit, FloralParams, GeneratorConfig,
-    GeneratorFamily, LeafCardLayout, LeafShape, MaterialPlaceholders, TextureParams, TopiaryParams,
-    TopiaryShape, VineParams,
+    BarkStyle, ControlGroup, ControlSpec, CrownWindow, FloralHabit, FloralParams, GeneratorConfig,
+    GeneratorFamily, GrowthParams, LeafCardLayout, LeafShape, MaterialPlaceholders, TextureParams,
+    TopiaryParams, TopiaryShape, VineParams,
 };
 pub use species::{
     BladeCard, InflorescenceKind, InflorescenceParams, OrganOrientation, OrganPlacement,

@@ -1,0 +1,100 @@
+# GoT Windswept Oak — ancient coastal/ridge oak with calligraphic open limbs.
+# Opt-in biological space-colonization growth; all other species stay on Weber-Penn.
+
+[species]
+name = "GoT Windswept Oak"
+scientific = "Quercus robur"
+latin = "Quercus robur"
+biome = "temperate"
+tags = ["broadleaf", "deciduous", "hero", "windswept", "space_colonization"]
+
+[generator]
+family = "space_colonization"
+notes = "Attractor-grown coastal oak with directional wind sculpt, negative-space crown windows and pipe-model limbs."
+
+[growth]
+attractor_count = 550
+influence_radius = 3.1
+kill_radius = 0.42
+step_length = 0.38
+phototropism = 0.28
+wind_vector = [1.0, 0.12, 0.28]
+wind_strength = 0.55
+gravitropism = 0.06
+pipe_model_exponent = 2.2
+gnarl_frequency = 1.7
+gnarl_amplitude = 0.22
+twig_density = 0.65
+root_buttress_count = 7
+root_buttress_flare = 1.65
+root_buttress_height = 1.25
+branch_collar_swell = 1.48
+crown_windows = [
+    { center = [1.05, 5.25, 0.40], radius = 0.85 },
+    { center = [-1.25, 4.65, -0.20], radius = 0.70 },
+    { center = [0.20, 6.45, 0.05], radius = 0.62 },
+]
+
+[trunk]
+height = 7.6
+height_variance = 0.08
+radius = 0.60
+taper = 0.74
+taper_profile = "exponential"
+curve = 34.0
+curve_variance = 12.0
+curve_back = 26.0
+segments = 20
+buttress = 1.2
+
+[crown]
+shape = "spherical"
+offset = 0.22
+density = 1.0
+width_ratio = 1.32
+
+[leaves]
+count = 1700
+min_level = 2
+size = 0.62
+size_variance = 0.22
+distribution = "both"
+geometry = "cross_billboard"
+shape = "oak_lobed"
+up_influence = 0.34
+
+[canopy]
+normals = "canopy"
+normal_blend = 0.86
+up_bias = 0.28
+clump_weight = 0.74
+clump_level = 1
+crown_fill = 0
+shell = 0.24
+single_sided = true
+vertex_color = "tint_ao"
+tint_variation = 0.20
+hue_variation = 0.14
+ao_strength = 0.52
+roughness = 0.72
+
+[textures]
+bark_prompt = "Ancient coastal English oak, silver-brown diamond fissures, wind-polished ridges"
+leaf_prompt = "Quercus robur oak branchlet spray with deeply lobed leaves and crisp venation"
+resolution = 1024
+bark_style = "furrowed"
+leaf_shape = "lobed"
+leaf_card = "cluster"
+bark_color = [0.40, 0.35, 0.29]
+leaf_color = [0.24, 0.44, 0.15]
+
+[materials]
+bark = "got_windswept_oak_bark"
+foliage = "got_windswept_oak_leaf"
+notes = "Step 1 hero: space-colonized bark/junctions; Step 2 adds baked bough atlases."
+
+[lod]
+preset = "high_quality"
+
+[platform]
+target = "modern_pc"

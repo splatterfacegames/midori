@@ -19,6 +19,10 @@ pub struct Species {
     /// Generator family and family-specific routing metadata
     #[serde(default)]
     pub generator: GeneratorConfig,
+    /// Optional biological space-colonization growth and organic bark/junction
+    /// parameters (`[growth]`). Absent by default, preserving legacy output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth: Option<GrowthParams>,
     /// Trunk geometry parameters
     pub trunk: TrunkParams,
     /// Branch parameters for each level
@@ -778,6 +782,9 @@ pub struct SpeciesInfo {
 pub enum GeneratorFamily {
     /// Current branch/trunk/leaf tree path.
     WeberPenn,
+    /// Biological space-colonization growth with attractor-driven, self-avoiding
+    /// limbs and pipe-model radius propagation (`[growth]`).
+    SpaceColonization,
     /// Planned fork grammar path for rosette plants and other dichotomous forms.
     Dichotomous,
     /// Sheared hedges and sculpted topiary shrubs (`[topiary]`).
@@ -808,6 +815,145 @@ pub struct GeneratorConfig {
     /// Optional note explaining why this family was selected.
     #[serde(default)]
     pub notes: String,
+}
+
+/// A spherical negative-space carve volume inside the crown (`[[growth.crown_windows]]`).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct CrownWindow {
+    /// World-space center of the window in meters.
+    #[serde(default)]
+    pub center: [f32; 3],
+    /// Radius of the carve sphere in meters.
+    #[serde(default = "default_crown_window_radius")]
+    pub radius: f32,
+}
+
+impl Default for CrownWindow {
+    fn default() -> Self {
+        Self {
+            center: [0.0; 3],
+            radius: default_crown_window_radius(),
+        }
+    }
+}
+
+fn default_crown_window_radius() -> f32 {
+    0.8
+}
+
+/// Opt-in biological growth parameters for `generator.family = "space_colonization"`
+/// plus organic bark/junction controls shared with the mesh builder.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GrowthParams {
+    /// Number of attractor points scattered through the crown volume.
+    #[serde(default = "default_growth_attractor_count")]
+    pub attractor_count: u32,
+    /// Distance within which an attractor can pull a growing tip.
+    #[serde(default = "default_growth_influence_radius")]
+    pub influence_radius: f32,
+    /// Distance at which an attractor is consumed by a branch tip.
+    #[serde(default = "default_growth_kill_radius")]
+    pub kill_radius: f32,
+    /// Length of each space-colonization growth step in meters.
+    #[serde(default = "default_growth_step_length")]
+    pub step_length: f32,
+    /// Upward phototropic response blended into each growth direction (`0..=1`).
+    #[serde(default = "default_growth_phototropism")]
+    pub phototropism: f32,
+    /// Directional wind vector sculpting growth and crown placement.
+    #[serde(default)]
+    pub wind_vector: [f32; 3],
+    /// Strength of the directional wind response.
+    #[serde(default)]
+    pub wind_strength: f32,
+    /// Gravitropic response (`-1..=1`): positive droops, negative lifts.
+    #[serde(default = "default_growth_gravitropism")]
+    pub gravitropism: f32,
+    /// Spherical negative-space windows carved out of the crown.
+    #[serde(default)]
+    pub crown_windows: Vec<CrownWindow>,
+    /// Exponent of the Leonardo/pipe-model radius propagation.
+    #[serde(default = "default_growth_pipe_model_exponent")]
+    pub pipe_model_exponent: f32,
+    /// Frequency of the gnarl wiggle along growing limbs.
+    #[serde(default)]
+    pub gnarl_frequency: f32,
+    /// Amplitude of the gnarl wiggle along growing limbs.
+    #[serde(default)]
+    pub gnarl_amplitude: f32,
+    /// Probability of extending terminal branches into fine outer twigs (`0..=1`).
+    #[serde(default = "default_growth_twig_density")]
+    pub twig_density: f32,
+    /// Number of sculptural root buttresses on the trunk base.
+    #[serde(default = "default_growth_root_buttress_count")]
+    pub root_buttress_count: u32,
+    /// Radial flare multiplier for the root buttress skirt.
+    #[serde(default = "default_growth_root_buttress_flare")]
+    pub root_buttress_flare: f32,
+    /// Height in meters of the root buttress flare (`0` = legacy proportion).
+    #[serde(default)]
+    pub root_buttress_height: f32,
+    /// Smooth branch-collar swelling factor at fork bases.
+    #[serde(default = "default_growth_branch_collar_swell")]
+    pub branch_collar_swell: f32,
+}
+
+impl Default for GrowthParams {
+    fn default() -> Self {
+        Self {
+            attractor_count: default_growth_attractor_count(),
+            influence_radius: default_growth_influence_radius(),
+            kill_radius: default_growth_kill_radius(),
+            step_length: default_growth_step_length(),
+            phototropism: default_growth_phototropism(),
+            wind_vector: [0.0; 3],
+            wind_strength: 0.0,
+            gravitropism: default_growth_gravitropism(),
+            crown_windows: Vec::new(),
+            pipe_model_exponent: default_growth_pipe_model_exponent(),
+            gnarl_frequency: 0.0,
+            gnarl_amplitude: 0.0,
+            twig_density: default_growth_twig_density(),
+            root_buttress_count: default_growth_root_buttress_count(),
+            root_buttress_flare: default_growth_root_buttress_flare(),
+            root_buttress_height: 0.0,
+            branch_collar_swell: default_growth_branch_collar_swell(),
+        }
+    }
+}
+
+fn default_growth_attractor_count() -> u32 {
+    600
+}
+fn default_growth_influence_radius() -> f32 {
+    3.0
+}
+fn default_growth_kill_radius() -> f32 {
+    0.45
+}
+fn default_growth_step_length() -> f32 {
+    0.35
+}
+fn default_growth_phototropism() -> f32 {
+    0.35
+}
+fn default_growth_gravitropism() -> f32 {
+    0.08
+}
+fn default_growth_pipe_model_exponent() -> f32 {
+    2.0
+}
+fn default_growth_twig_density() -> f32 {
+    0.5
+}
+fn default_growth_root_buttress_count() -> u32 {
+    5
+}
+fn default_growth_root_buttress_flare() -> f32 {
+    1.45
+}
+fn default_growth_branch_collar_swell() -> f32 {
+    1.35
 }
 
 /// Placeholder material identifiers.
@@ -2557,6 +2703,112 @@ impl Species {
             "must be finite and within 0.2..=2.4",
             finite(self.trunk.hollow_width) && (0.2..=2.4).contains(&self.trunk.hollow_width),
         );
+        if let Some(growth) = &self.growth {
+            check(
+                "growth.attractor_count",
+                "must be in 1..=10000",
+                (1..=10_000).contains(&growth.attractor_count),
+            );
+            check(
+                "growth.influence_radius",
+                "must be positive and finite",
+                positive(growth.influence_radius),
+            );
+            check(
+                "growth.kill_radius",
+                "must be positive and finite",
+                positive(growth.kill_radius),
+            );
+            check(
+                "growth.kill_radius",
+                "must be smaller than growth.influence_radius",
+                growth.kill_radius < growth.influence_radius,
+            );
+            check(
+                "growth.step_length",
+                "must be positive and finite",
+                positive(growth.step_length),
+            );
+            check(
+                "growth.phototropism",
+                "must be in 0..=1",
+                unit(growth.phototropism),
+            );
+            for (i, v) in growth.wind_vector.iter().enumerate() {
+                check(
+                    &format!("growth.wind_vector[{i}]"),
+                    "must be finite",
+                    finite(*v),
+                );
+            }
+            check(
+                "growth.wind_strength",
+                "must be in 0..=4",
+                finite(growth.wind_strength) && (0.0..=4.0).contains(&growth.wind_strength),
+            );
+            check(
+                "growth.gravitropism",
+                "must be in -1..=1",
+                signed_unit(growth.gravitropism),
+            );
+            check(
+                "growth.pipe_model_exponent",
+                "must be in 1..=4",
+                finite(growth.pipe_model_exponent)
+                    && (1.0..=4.0).contains(&growth.pipe_model_exponent),
+            );
+            check(
+                "growth.gnarl_frequency",
+                "must be non-negative and finite",
+                nonnegative(growth.gnarl_frequency),
+            );
+            check(
+                "growth.gnarl_amplitude",
+                "must be in 0..=1",
+                unit(growth.gnarl_amplitude),
+            );
+            check(
+                "growth.twig_density",
+                "must be in 0..=1",
+                unit(growth.twig_density),
+            );
+            check(
+                "growth.root_buttress_count",
+                "must be in 0..=16",
+                growth.root_buttress_count <= 16,
+            );
+            check(
+                "growth.root_buttress_flare",
+                "must be in 0.25..=4",
+                finite(growth.root_buttress_flare)
+                    && (0.25..=4.0).contains(&growth.root_buttress_flare),
+            );
+            check(
+                "growth.root_buttress_height",
+                "must be non-negative and finite",
+                nonnegative(growth.root_buttress_height),
+            );
+            check(
+                "growth.branch_collar_swell",
+                "must be in 1..=2.5",
+                finite(growth.branch_collar_swell)
+                    && (1.0..=2.5).contains(&growth.branch_collar_swell),
+            );
+            for (i, window) in growth.crown_windows.iter().enumerate() {
+                for (axis, value) in window.center.iter().enumerate() {
+                    check(
+                        &format!("growth.crown_windows[{i}].center[{axis}]"),
+                        "must be finite",
+                        finite(*value),
+                    );
+                }
+                check(
+                    &format!("growth.crown_windows[{i}].radius"),
+                    "must be positive and finite",
+                    positive(window.radius),
+                );
+            }
+        }
         if let Some(p) = &self.pruning {
             check(
                 "pruning.cut_height",

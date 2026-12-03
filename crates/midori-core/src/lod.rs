@@ -586,6 +586,18 @@ fn generate_single_lod(
         branch_base_swell: default_mesh_config.branch_base_swell,
         branch_base_falloff: default_mesh_config.branch_base_falloff,
         trunk_buttress: species.trunk.buttress,
+        root_buttress_count: species
+            .growth
+            .as_ref()
+            .map_or(0, |growth| growth.root_buttress_count),
+        root_buttress_flare: species
+            .growth
+            .as_ref()
+            .map_or(1.0, |growth| growth.root_buttress_flare),
+        root_buttress_height: species
+            .growth
+            .as_ref()
+            .map_or(0.0, |growth| growth.root_buttress_height),
         surface_root_reach: species.trunk.surface_root_reach,
         aerial_roots: if level.branch_levels >= 2 {
             species.trunk.aerial_roots

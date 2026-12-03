@@ -4,6 +4,7 @@ use crate::{
     constants::{GOLDEN_RATIO, MAX_BRANCH_LEVELS, TAU},
     math::create_basis,
     mesh::{MaterialType, Mesh, Submesh, Vertex},
+    species::GrowthParams,
     tree::{Stem, Tree},
 };
 use glam::{Vec2, Vec3, Vec4};
@@ -37,6 +38,12 @@ pub struct MeshConfig {
     /// (1.0 = the built-in look, 0.0 = a plain column with no surface roots,
     /// above 1.0 = heavier buttresses). Set from `trunk.buttress`.
     pub trunk_buttress: f32,
+    /// Opt-in explicit root-buttress count (`0` = use the legacy built-in roots).
+    pub root_buttress_count: u32,
+    /// Opt-in root-buttress flare multiplier (`1` = built-in flare).
+    pub root_buttress_flare: f32,
+    /// Opt-in root-buttress height in meters (`0` = built-in proportion).
+    pub root_buttress_height: f32,
     /// Extended radial reach in metres of sinuous surface roots (`0.0` = built-in).
     pub surface_root_reach: f32,
     /// Number of hanging aerial roots descending from wide limbs (`0` = none).
@@ -67,6 +74,9 @@ impl Default for MeshConfig {
             branch_base_swell: 1.32,
             branch_base_falloff: 0.13,
             trunk_buttress: 1.0,
+            root_buttress_count: 0,
+            root_buttress_flare: 1.0,
+            root_buttress_height: 0.0,
             surface_root_reach: 0.0,
             aerial_roots: 0,
             hollow_height: 0.0,
@@ -123,10 +133,35 @@ impl RingFrame {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct OrganicMeshParams {
+    root_count: u32,
+    root_flare: f32,
+    root_height_fraction: f32,
+    branch_collar_swell: f32,
+}
+
+impl OrganicMeshParams {
+    fn from_growth(growth: &GrowthParams, trunk_length: f32) -> Self {
+        let root_height_fraction = if growth.root_buttress_height > 0.0 {
+            (growth.root_buttress_height / trunk_length.max(0.5)).clamp(0.02, 0.85)
+        } else {
+            0.0
+        };
+        Self {
+            root_count: growth.root_buttress_count,
+            root_flare: growth.root_buttress_flare,
+            root_height_fraction,
+            branch_collar_swell: growth.branch_collar_swell,
+        }
+    }
+}
+
 /// Build mesh from generated tree
 pub struct MeshBuilder<'a> {
     tree: &'a Tree,
     config: MeshConfig,
+    organic: Option<OrganicMeshParams>,
     mesh: Mesh,
     max_branch_level: Option<u32>,
     cap_center_indices: Vec<u32>,
@@ -135,9 +170,36 @@ pub struct MeshBuilder<'a> {
 impl<'a> MeshBuilder<'a> {
     /// Create a new mesh builder for the given tree
     pub fn new(tree: &'a Tree, config: MeshConfig) -> Self {
+        let trunk_length = tree
+            .stems
+            .iter()
+            .find(|stem| stem.level == 0)
+            .map(Stem::length)
+            .unwrap_or(1.0);
+        let organic = tree
+            .growth
+            .as_ref()
+            .map(|growth| OrganicMeshParams::from_growth(growth, trunk_length))
+            .or_else(|| {
+                let root_height_fraction = if config.root_buttress_height > 0.0 {
+                    (config.root_buttress_height / trunk_length.max(0.5)).clamp(0.02, 0.85)
+                } else {
+                    0.0
+                };
+                (config.root_buttress_count > 0
+                    || config.root_buttress_height > 0.0
+                    || (config.root_buttress_flare - 1.0).abs() > f32::EPSILON)
+                    .then_some(OrganicMeshParams {
+                        root_count: config.root_buttress_count,
+                        root_flare: config.root_buttress_flare,
+                        root_height_fraction,
+                        branch_collar_swell: config.branch_collar_swell,
+                    })
+            });
         Self {
             tree,
             config,
+            organic,
             mesh: Mesh::new(),
             max_branch_level: None,
             cap_center_indices: Vec::new(),
@@ -340,16 +402,23 @@ impl<'a> MeshBuilder<'a> {
         // Sculptural 3D exposed surface roots (nebari) flowing out of trunk buttress flutes
         let base_r = stem.segments[0].start_radius;
         let tip_r = stem.segments.last().unwrap().end_radius;
-        let explicit_roots = self.config.surface_root_reach > 0.0 && ring_res >= 10;
-        if stem.level == 0
-            && self.config.trunk_buttress > 0.0
-            && (explicit_roots
-                || (ring_res >= 16
-                    && stem.segments.len() >= 10
-                    && base_r >= 0.25
-                    && tip_r < base_r * 0.44))
-        {
-            self.build_trunk_roots(stem, ring_res);
+        if stem.level == 0 {
+            if let Some(organic) = self.organic {
+                if organic.root_count > 0 && ring_res >= 12 {
+                    self.build_trunk_roots(stem, ring_res);
+                }
+            } else {
+                let explicit_roots = self.config.surface_root_reach > 0.0 && ring_res >= 10;
+                if self.config.trunk_buttress > 0.0
+                    && (explicit_roots
+                        || (ring_res >= 16
+                            && stem.segments.len() >= 10
+                            && base_r >= 0.25
+                            && tip_r < base_r * 0.44))
+                {
+                    self.build_trunk_roots(stem, ring_res);
+                }
+            }
         }
     }
 
@@ -788,12 +857,17 @@ impl<'a> MeshBuilder<'a> {
         attachments: &[ChildAttachment],
         term_children: usize,
     ) -> f32 {
-        if attachments.is_empty() || self.config.branch_collar_swell <= 1.0 {
+        let collar_swell = self
+            .organic
+            .map_or(self.config.branch_collar_swell, |organic| {
+                organic.branch_collar_swell
+            });
+        if attachments.is_empty() || collar_swell <= 1.0 {
             return 1.0;
         }
 
         let falloff = self.config.collar_falloff.max(0.001);
-        let max_extra = self.config.branch_collar_swell - 1.0;
+        let max_extra = collar_swell - 1.0;
         let tip_fade = if term_children != 1 && t > 0.80 {
             ((1.0 - t) / 0.20).clamp(0.0, 1.0)
         } else {
@@ -816,10 +890,22 @@ impl<'a> MeshBuilder<'a> {
 
     fn calculate_base_swell(&self, level: u8, t: f32) -> f32 {
         let (max_swell, falloff) = if level == 0 {
-            (
+            let legacy = (
                 self.config.trunk_base_flare,
                 self.config.trunk_base_flare_height,
-            )
+            );
+            if let Some(organic) = self.organic {
+                (
+                    organic.root_flare,
+                    if organic.root_height_fraction > 0.0 {
+                        organic.root_height_fraction
+                    } else {
+                        legacy.1
+                    },
+                )
+            } else {
+                legacy
+            }
         } else {
             (
                 self.config.branch_base_swell,
@@ -902,15 +988,22 @@ impl<'a> MeshBuilder<'a> {
 
             let (buttress_mul, normal_twist) =
                 if stem.level == 0 && resolution >= 16 && h_frac < 0.36 {
-                    // 5-lobed organic asymmetric root buttress flutes aligned directly with the 5 nebari surface roots
+                    // Organic asymmetric root buttress flutes aligned with the nebari roots
                     let falloff = (1.0 - h_frac / 0.36).powi(2);
                     let root_base_az = seed_phase * 0.20;
                     let spiral = h_frac * 0.95;
-                    let a5 = (angle - root_base_az) * 5.0 - spiral;
+                    let root_lobes = self.organic.map_or(5.0, |organic| {
+                        if organic.root_count > 0 {
+                            organic.root_count as f32
+                        } else {
+                            5.0
+                        }
+                    });
+                    let a5 = (angle - root_base_az) * root_lobes - spiral;
                     let a3 = angle * 3.0 + seed_phase + spiral * 0.6;
                     let asym = 0.78 + 0.22 * (angle * 2.0 - seed_phase).cos();
                     let raw = 0.68 * asym * a5.cos() + 0.32 * a3.cos();
-                    let raw_d = -0.68 * asym * 5.0 * a5.sin() - 0.32 * 3.0 * a3.sin();
+                    let raw_d = -0.68 * asym * root_lobes * a5.sin() - 0.32 * 3.0 * a3.sin();
                     let toe = raw.max(0.0).powf(1.35) * 0.74 - (-raw).max(0.0) * 0.16;
                     let flute_ridge = if resolution >= 20 {
                         let m1 = angle * 4.0 + v_coord * 0.72 + stem_phase;
@@ -1206,10 +1299,18 @@ impl<'a> MeshBuilder<'a> {
         let root_res = (trunk_ring_res / 2).clamp(12, 16);
         let fork_res = (root_res * 3 / 4).clamp(8, 12);
 
-        // Five primary 3D snaking buttress roots aligned directly with the 5 trunk buttress flute peaks
-        // (or 7 long sinuous surface roots when `surface_root_reach > 0.0`, e.g., Moreton Bay Fig).
+        // Primary 3D snaking buttress roots aligned with the trunk flute peaks.
+        // `[growth]` opts into an explicit count/flare/height; legacy trees keep
+        // the built-in five roots (or seven long surface roots when configured).
         let explicit_reach = self.config.surface_root_reach > 0.0;
-        let root_count = if explicit_reach { 7usize } else { 5usize };
+        let organic = self.organic.filter(|organic| organic.root_count > 0);
+        let root_count = organic.map_or(if explicit_reach { 7usize } else { 5usize }, |organic| {
+            organic.root_count.clamp(1, 16) as usize
+        });
+        let root_flare = organic.map_or(1.0, |organic| organic.root_flare);
+        let organic_root_height = organic
+            .map(|organic| organic.root_height_fraction * stem.length())
+            .unwrap_or(0.0);
         for r_idx in 0..root_count {
             let h1 = ((seed_f * 0.317 + r_idx as f32 * 0.754_877).fract()).abs();
             let h2 = ((seed_f * 0.519 + r_idx as f32 * 0.414_213).fract()).abs();
@@ -1229,16 +1330,21 @@ impl<'a> MeshBuilder<'a> {
             let side_dir = Vec3::new(-az.sin(), 0.0, az.cos());
 
             let reach = if explicit_reach {
-                self.config.surface_root_reach * (0.78 + 0.44 * h2)
+                self.config.surface_root_reach * (0.78 + 0.44 * h2) * root_flare
             } else {
-                base_r * (2.15 + 0.95 * h2)
+                base_r * (2.15 + 0.95 * h2) * root_flare
             };
-            let start_h = if explicit_reach {
+            let start_h = if organic_root_height > 0.0 {
+                organic_root_height * (0.82 + 0.18 * h3)
+            } else if explicit_reach {
                 base_r * (1.55 + 0.35 * h3) * self.config.trunk_buttress.clamp(1.0, 2.2)
             } else {
-                base_r * (1.28 + 0.18 * h3)
+                base_r * (1.28 + 0.18 * h3) * root_flare
             };
-            let r_peak = base_r * (0.29 + 0.06 * h1) * if explicit_reach { 1.18 } else { 1.0 };
+            let r_peak = base_r
+                * (0.29 + 0.06 * h1)
+                * if explicit_reach { 1.18 } else { 1.0 }
+                * root_flare.sqrt();
             let s_sign = if r_idx % 2 == 0 { 1.0 } else { -1.0 };
             let wave_phase = h2 * TAU;
 

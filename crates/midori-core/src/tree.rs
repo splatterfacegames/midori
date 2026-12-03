@@ -3,6 +3,7 @@
 //! This module provides the core data structures for representing generated trees,
 //! including stems (trunk and branches), segments, leaves, and bounding boxes.
 
+use crate::species::GrowthParams;
 use glam::{Quat, Vec3};
 
 /// A complete generated tree
@@ -12,6 +13,9 @@ pub struct Tree {
     pub species_name: String,
     /// Seed used for random generation
     pub seed: u64,
+    /// Opt-in biological growth / organic bark parameters copied from the
+    /// species. `None` preserves the legacy mesh path byte-for-byte.
+    pub growth: Option<GrowthParams>,
     /// All stems (trunk and branches) in the tree
     pub stems: Vec<Stem>,
     /// All leaves in the tree
@@ -250,6 +254,7 @@ impl Tree {
         Self {
             species_name,
             seed,
+            growth: None,
             stems: Vec::new(),
             leaves: Vec::new(),
             organs: Vec::new(),

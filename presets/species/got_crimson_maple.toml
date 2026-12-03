@@ -1,0 +1,99 @@
+# GoT Crimson Maple — sculptural terraced Japanese maple with crimson pads.
+# Opt-in biological space-colonization growth; all other species stay on Weber-Penn.
+
+[species]
+name = "GoT Crimson Maple"
+scientific = "Acer palmatum"
+latin = "Acer palmatum"
+biome = "temperate"
+tags = ["broadleaf", "deciduous", "maple", "momiji", "hero", "space_colonization"]
+
+[generator]
+family = "space_colonization"
+notes = "Terraced attractor-grown momiji with open negative-space windows and fine twig filigree."
+
+[growth]
+attractor_count = 500
+influence_radius = 2.6
+kill_radius = 0.34
+step_length = 0.30
+phototropism = 0.38
+wind_vector = [0.70, 0.08, 0.42]
+wind_strength = 0.28
+gravitropism = 0.10
+pipe_model_exponent = 2.1
+gnarl_frequency = 1.25
+gnarl_amplitude = 0.14
+twig_density = 0.75
+root_buttress_count = 6
+root_buttress_flare = 1.38
+root_buttress_height = 0.72
+branch_collar_swell = 1.38
+crown_windows = [
+    { center = [0.85, 4.45, 0.30], radius = 0.60 },
+    { center = [-0.90, 3.95, -0.20], radius = 0.55 },
+]
+
+[trunk]
+height = 5.8
+height_variance = 0.10
+radius = 0.38
+taper = 0.76
+taper_profile = "exponential"
+curve = 32.0
+curve_variance = 12.0
+curve_back = 34.0
+segments = 18
+buttress = 1.1
+
+[crown]
+shape = "hemispherical"
+offset = 0.19
+density = 1.0
+width_ratio = 1.34
+
+[leaves]
+count = 1800
+min_level = 2
+size = 0.52
+size_variance = 0.20
+distribution = "both"
+geometry = "cross_billboard"
+shape = "maple"
+up_influence = 0.36
+
+[canopy]
+normals = "canopy"
+normal_blend = 0.86
+up_bias = 0.32
+clump_weight = 0.80
+clump_level = 1
+crown_fill = 0
+shell = 0.22
+single_sided = true
+vertex_color = "tint_ao"
+tint_variation = 0.22
+hue_variation = 0.26
+ao_strength = 0.48
+roughness = 0.66
+
+[textures]
+bark_prompt = "Japanese maple bark, smooth dark charcoal grey-plum with subtle vertical striations"
+leaf_prompt = "Acer palmatum 7-lobed palmate leaf, vivid autumn crimson scarlet and warm amber"
+resolution = 1024
+bark_style = "smooth"
+leaf_shape = "maple"
+leaf_card = "cluster"
+bark_color = [0.46, 0.44, 0.40]
+leaf_color = [0.82, 0.13, 0.08]
+
+[materials]
+bark = "got_crimson_maple_bark"
+foliage = "got_crimson_maple_leaf"
+notes = "Step 1 hero: terraced space-colonized limbs; Step 2 adds baked bough atlases."
+
+[lod]
+preset = "high_quality"
+
+[platform]
+target = "modern_pc"
