@@ -41,7 +41,7 @@
 ### Step 2 — 3D-Baked Bough Atlas, Domed Bough Clusters, Canopy Sky-Visibility & Bark Coating
 - **Lane:** `code`
 - **Mode:** `amazon-ergo` (`remote/aiand/amazon-fmr/ergo`)
-- **Status:** `[ ]`
+- **Status:** `[x]` (`3ea74e7` via `factory` job #19)
 - **Depends On:** Step 1
 - **Allowed Files:**
   - `crates/midori-core/src/species.rs`
