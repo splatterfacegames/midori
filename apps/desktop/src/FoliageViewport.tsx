@@ -17,7 +17,7 @@ import {
   SKY_DOME_VERTEX_SHADER,
 } from './lookdevShaders';
 
-export type LightingMood = 'tsushima' | 'golden' | 'day' | 'mist';
+export type LightingMood = 'tsushima' | 'pnw' | 'golden' | 'day' | 'mist';
 export type CameraAnglePreset = 'hero' | 'overview';
 
 interface MoodConfig {
@@ -71,6 +71,31 @@ const MOODS: Record<LightingMood, MoodConfig> = {
     mistDensity: 0.0054,
     mistHeightFalloff: 0.14,
     exposure: 1.08,
+  },
+  pnw: {
+    label: 'PNW',
+    sunAzimuthDeg: 112,
+    sunElevationDeg: 26,
+    sunColor: '#e4f0e0',
+    sunIntensity: 2.55,
+    hemiSky: '#9ab9be',
+    hemiGround: '#243322',
+    hemiIntensity: 1.55,
+    fillColor: '#7ea4ad',
+    fillIntensity: 0.78,
+    zenithColor: '#3e5d6a',
+    horizonColor: '#b7cbc7',
+    groundHorizonColor: '#1f2b1f',
+    fogColor: '#acc2be',
+    fogDensity: 0.0105,
+    sssColor: '#9ce06c',
+    sssIntensity: 0.68,
+    skyShadowTint: '#254247',
+    cloudOpacity: 0.88,
+    cloudShadowStrength: 0.36,
+    mistDensity: 0.0115,
+    mistHeightFalloff: 0.085,
+    exposure: 1.05,
   },
   golden: {
     label: 'Golden',
@@ -2179,7 +2204,7 @@ export function FoliageViewport({
     <div ref={hostRef} className="midori-foliage-viewport">
       <div className="midori-viewport-hud">
         <div className="midori-hud-group" role="group" aria-label="Lighting mood">
-          {(['tsushima', 'golden', 'day', 'mist'] as const).map((m) => (
+          {(['tsushima', 'pnw', 'golden', 'day', 'mist'] as const).map((m) => (
             <button
               key={m}
               type="button"
