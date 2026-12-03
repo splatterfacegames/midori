@@ -49,6 +49,8 @@ web/build/
 # Generated output
 output/
 *.glb
+!samples/*.glb
+!samples/**/*.glb
 
 # Coverage and profiling
 *.profraw
