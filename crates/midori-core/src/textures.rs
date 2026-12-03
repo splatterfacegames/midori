@@ -971,12 +971,23 @@ fn bark_coating_mask(height: &[f32], res: u32, seed: u64) -> RgbaTexture {
                 * (0.45 + 0.55 * shaded)
                 * (1.0 - v * 0.25);
 
-            let (f1, _, cell) = voronoi_f1_f2(seed ^ 0x00C0_A703, u * 8.0, v * 8.0, 8, 8);
-            let lichen_noise = fbm(seed ^ 0x00C0_A704, u * 36.0, v * 36.0, 36, 36, 3);
-            let lichen = ((0.20 - f1) / 0.20).clamp(0.0, 1.0)
-                * smooth(((cell - 0.42) / 0.40).clamp(0.0, 1.0))
-                * (0.45 + 0.55 * lichen_noise)
-                * (0.55 + 0.45 * h);
+            let warp_u = fbm(seed ^ 0x00C0_A703, u * 4.0, v * 4.0, 4, 4, 3) - 0.5;
+            let warp_v = fbm(seed ^ 0x00C0_A704, u * 4.0 + 7.3, v * 4.0 + 3.1, 4, 4, 3) - 0.5;
+            let warped_u = u * 9.0 + warp_u * 3.2;
+            let warped_v = v * 7.0 + warp_v * 3.2;
+            let body = fbm(seed ^ 0x00C0_A705, warped_u, warped_v, 9, 7, 5);
+            let detail = fbm(
+                seed ^ 0x00C0_A706,
+                warped_u * 2.0 + 1.7,
+                warped_v * 2.0 - 2.1,
+                18,
+                14,
+                4,
+            );
+            let crust = smooth(((body - 0.44) / 0.24).clamp(0.0, 1.0));
+            let broken = smooth(((detail - 0.36) / 0.34).clamp(0.0, 1.0));
+            let lichen =
+                crust * (0.42 + 0.58 * broken) * (0.55 + 0.45 * detail) * (0.55 + 0.45 * h);
 
             let dirt_noise = fbm(seed ^ 0x00C0_A705, u * 10.0, v * 3.0, 10, 3, 3);
             let dirt = (1.0 - v / 0.32).clamp(0.0, 1.0)

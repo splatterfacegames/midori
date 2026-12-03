@@ -56,10 +56,18 @@ impl Default for BoughBakeConfig {
 struct BakeMaterial {
     front: Vec3,
     back: Vec3,
+    vein: Vec3,
+    tip: Vec3,
     roughness: f32,
     thickness: f32,
     ao: f32,
     leaf: bool,
+}
+
+#[derive(Debug, Clone)]
+struct SprayTwig {
+    points: Vec<Vec3>,
+    radii: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -122,7 +130,6 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
     let resolution = config.resolution.clamp(16, 2048);
     let leaf_count = config.leaf_count.clamp(15, 32) as usize;
     let mut rng = Rng::from_seed(config.seed);
-    let mut triangles = Vec::new();
     let leaf_shape = species.textures.leaf_shape;
     let leaf_color = species.textures.leaf_color.unwrap_or([0.24, 0.44, 0.15]);
     let underside = species.textures.leaf_underside_color.unwrap_or([
@@ -132,69 +139,96 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
     ]);
     let wood_color = species.textures.bark_color.unwrap_or([0.34, 0.25, 0.16]);
 
-    let twig_samples = 18usize;
-    let mut twig_points = Vec::with_capacity(twig_samples + 1);
-    let mut twig_radii = Vec::with_capacity(twig_samples + 1);
-    for i in 0..=twig_samples {
-        let t = i as f32 / twig_samples as f32;
-        twig_points.push(twig_point(t));
-        twig_radii.push(lerp(0.0095, 0.0017, t));
-    }
+    let mut triangles: Vec<BakeTriangle> = Vec::new();
     let wood = BakeMaterial {
         front: Vec3::from_array(wood_color),
         back: Vec3::from_array(wood_color) * 0.75,
+        vein: Vec3::from_array(wood_color),
+        tip: Vec3::from_array(wood_color),
         roughness: 0.82,
         thickness: 1.0,
         ao: 0.80,
         leaf: false,
     };
-    push_tube(&mut triangles, &twig_points, &twig_radii, 6, wood);
+    let petiole = BakeMaterial {
+        front: Vec3::from_array(wood_color) * 0.88 + Vec3::new(0.04, 0.06, 0.02),
+        back: Vec3::from_array(wood_color) * 0.68,
+        vein: Vec3::from_array(wood_color),
+        tip: Vec3::from_array(wood_color),
+        roughness: 0.74,
+        thickness: 0.8,
+        ao: 0.82,
+        leaf: false,
+    };
+    let twigs = build_spray_twigs(&mut rng);
+    for twig in &twigs {
+        push_tube(&mut triangles, &twig.points, &twig.radii, 6, wood);
+    }
 
     let outline = generate_leaf_outline(leaf_shape, outline_resolution(leaf_shape));
-    for i in 0..leaf_count {
-        let t = if leaf_count == 1 {
-            0.5
-        } else {
-            0.10 + 0.82 * i as f32 / (leaf_count - 1) as f32
-        };
-        let node = twig_point(t);
-        let tangent = (twig_point((t + 0.015).min(1.0)) - twig_point((t - 0.015).max(0.0)))
+    for (twig_index, twig) in twigs.iter().enumerate() {
+        let count = leaf_count / twigs.len() + usize::from(twig_index < leaf_count % twigs.len());
+        if count == 0 {
+            continue;
+        }
+        for k in 0..count {
+            let t = if twig_index == 0 {
+                0.42 + 0.54 * (k as f32 + 0.5) / count as f32
+            } else {
+                0.16 + 0.80 * (k as f32 + 0.5) / count as f32
+            };
+            let (node, tangent) = sample_twig(twig, t);
+            let side = if (k + twig_index).is_multiple_of(2) {
+                1.0
+            } else {
+                -1.0
+            };
+            let (right, _) = create_basis(tangent);
+            let spread = if twig_index == 0 { 0.68 } else { 0.92 };
+            let mut dir = (tangent * (0.48 + 0.10 * (1.0 - t))
+                + right * (side * spread)
+                + Vec3::Y * 0.20
+                + Vec3::Z * rng.range(-0.10, 0.14))
             .normalize_or_zero();
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let (right, _) = create_basis(tangent);
-        let spread = lerp(1.15, 0.64, t) + rng.range(-0.13, 0.13);
-        let lift = rng.range(-0.20, 0.28);
-        let mut dir = (tangent * spread.cos() + right * (side * spread.sin())).normalize_or_zero();
-        dir = (dir + Vec3::Y * lift + Vec3::Z * rng.range(-0.26, 0.34)).normalize_or_zero();
-        let petiole = lerp(0.038, 0.022, t) * rng.variance_mul(0.12);
-        let leaf_base = node + dir * petiole;
-        let length = lerp(0.245, 0.175, t) * rng.variance_mul(0.16);
-        let width = match leaf_shape {
-            LeafShape::Willow | LeafShape::Needle | LeafShape::Sickle => length * 0.44,
-            LeafShape::Maple | LeafShape::Palmate | LeafShape::Ginkgo => length * 0.94,
-            _ => length * 0.72,
-        };
-        let tilt = side * rng.range(-0.55, 0.55);
-        let frame = leaf_frame(leaf_base, dir, tilt);
-        let jitter = rng.range(0.86, 1.12);
-        let warm = rng.range(-0.16, 0.22);
-        let front = Vec3::new(
-            (leaf_color[0] * jitter + warm * 0.20).clamp(0.0, 1.0),
-            (leaf_color[1] * jitter + warm * 0.05).clamp(0.0, 1.0),
-            (leaf_color[2] * jitter - warm * 0.12).clamp(0.0, 1.0),
-        );
-        let back_jitter = rng.range(0.88, 1.08);
-        let back = Vec3::from_array(underside) * back_jitter;
-        let material = BakeMaterial {
-            front,
-            back,
-            roughness: rng.range(0.32, 0.52),
-            thickness: rng.range(0.38, 0.78),
-            ao: rng.range(0.78, 1.0),
-            leaf: true,
-        };
-        push_leaf(&mut triangles, &outline, frame, length, width, material);
+            if dir.length_squared() < 1.0e-6 {
+                dir = Vec3::Y;
+            }
+            let length = lerp(0.55, 0.42, t)
+                * rng.variance_mul(0.14)
+                * if twig_index == 0 { 0.88 } else { 1.0 };
+            let width = match leaf_shape {
+                LeafShape::Willow | LeafShape::Needle | LeafShape::Sickle => length * 0.44,
+                LeafShape::Maple | LeafShape::Palmate | LeafShape::Ginkgo => length * 0.94,
+                _ => length * 0.72,
+            };
+            let petiole_length = length * rng.range(0.12, 0.20);
+            let leaf_base = node + dir * petiole_length;
+            let petiole_mid = node + dir * (petiole_length * 0.5) + Vec3::Y * 0.004;
+            push_tube(
+                &mut triangles,
+                &[node, petiole_mid, leaf_base],
+                &[0.0014, 0.0010, 0.00055],
+                5,
+                petiole,
+            );
+            let tilt = side * rng.range(-0.35, 0.35);
+            let frame = leaf_frame(leaf_base, dir, tilt);
+            let (front_color, back_color, vein, tip) =
+                leaf_palette(leaf_shape, leaf_color, underside, &mut rng);
+            let material = BakeMaterial {
+                front: front_color,
+                back: back_color,
+                vein,
+                tip,
+                roughness: rng.range(0.32, 0.52),
+                thickness: rng.range(0.38, 0.78),
+                ao: rng.range(0.78, 1.0),
+                leaf: true,
+            };
+            push_leaf(&mut triangles, &outline, frame, length, width, material);
+        }
     }
+    fit_spray_to_atlas(&mut triangles);
 
     let mut front = RasterPass::new(resolution, true);
     let mut back = RasterPass::new(resolution, false);
@@ -233,26 +267,162 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
     }
 }
 
+fn main_spray_point(t: f32) -> Vec3 {
+    let t = t.clamp(0.0, 1.0);
+    Vec3::new(
+        0.040 * (t * 2.8).sin() + 0.012 * (t * 11.0).sin(),
+        -0.48 + 0.98 * t,
+        0.030 * (t * std::f32::consts::PI).sin() - 0.012 * (t * 7.0).sin(),
+    )
+}
+
+fn build_spray_twigs(rng: &mut Rng) -> Vec<SprayTwig> {
+    let mut twigs = Vec::new();
+    let main_samples = 18usize;
+    let mut main_points = Vec::with_capacity(main_samples + 1);
+    let mut main_radii = Vec::with_capacity(main_samples + 1);
+    for i in 0..=main_samples {
+        let t = i as f32 / main_samples as f32;
+        main_points.push(main_spray_point(t));
+        main_radii.push(lerp(0.0090, 0.0015, t));
+    }
+    twigs.push(SprayTwig {
+        points: main_points,
+        radii: main_radii,
+    });
+
+    let sub_count = 3 + rng.index(3);
+    for i in 0..sub_count {
+        let t0 = 0.20 + 0.64 * i as f32 / (sub_count - 1).max(1) as f32;
+        let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let base = main_spray_point(t0);
+        let angle = side * (0.55 + 0.30 * rng.next_f32()) * (1.12 - 0.30 * t0);
+        let length = (0.85 - 0.25 * t0) * rng.variance_mul(0.12);
+        let dir = Vec3::new(angle.sin(), angle.cos(), rng.range(-0.16, 0.22)).normalize_or_zero();
+        let bend = Vec3::new(
+            side * rng.range(0.02, 0.10),
+            rng.range(-0.02, 0.08),
+            rng.range(-0.06, 0.06),
+        );
+        let samples = 10usize;
+        let mut points = Vec::with_capacity(samples + 1);
+        let mut radii = Vec::with_capacity(samples + 1);
+        for j in 0..=samples {
+            let t = j as f32 / samples as f32;
+            points.push(
+                base + dir * (length * t)
+                    + bend * (t * t)
+                    + Vec3::Y * (0.05 * length * (t - t * t)),
+            );
+            radii.push(lerp(0.0035, 0.0007, t));
+        }
+        twigs.push(SprayTwig { points, radii });
+    }
+    twigs
+}
+
+fn sample_twig(twig: &SprayTwig, t: f32) -> (Vec3, Vec3) {
+    if twig.points.len() == 1 {
+        return (twig.points[0], Vec3::Y);
+    }
+    let scaled = t.clamp(0.0, 1.0) * (twig.points.len() - 1) as f32;
+    let index = (scaled.floor() as usize).min(twig.points.len() - 2);
+    let frac = scaled - index as f32;
+    let position = twig.points[index].lerp(twig.points[index + 1], frac);
+    let before = twig.points[index.saturating_sub(1)];
+    let after = twig.points[(index + 2).min(twig.points.len() - 1)];
+    (position, (after - before).normalize_or_zero())
+}
+
+fn fit_spray_to_atlas(triangles: &mut [BakeTriangle]) {
+    let mut lo = Vec2::splat(f32::MAX);
+    let mut hi = Vec2::splat(f32::MIN);
+    for triangle in triangles.iter() {
+        for position in triangle.positions {
+            lo = lo.min(position.truncate());
+            hi = hi.max(position.truncate());
+        }
+    }
+    let size = hi - lo;
+    if size.x <= 1.0e-6 || size.y <= 1.0e-6 {
+        return;
+    }
+    let scale = 0.84 / size.x.max(size.y);
+    let center = (lo + hi) * 0.5;
+    for triangle in triangles.iter_mut() {
+        for position in &mut triangle.positions {
+            position.x = (position.x - center.x) * scale;
+            position.y = (position.y - center.y) * scale;
+            position.z *= scale;
+        }
+    }
+}
+
+fn leaf_palette(
+    shape: LeafShape,
+    configured: [f32; 3],
+    underside: [f32; 3],
+    rng: &mut Rng,
+) -> (Vec3, Vec3, Vec3, Vec3) {
+    let cfg = Vec3::from_array(configured);
+    let under = Vec3::from_array(underside);
+    let jitter = rng.range(0.88, 1.10);
+    let warm = rng.range(-0.16, 0.22);
+    if matches!(shape, LeafShape::Maple | LeafShape::Palmate)
+        && cfg.x > cfg.y * 1.5
+        && cfg.x > cfg.z * 1.4
+    {
+        let palette = [
+            Vec3::new(0.55, 0.015, 0.055),
+            Vec3::new(0.82, 0.035, 0.025),
+            Vec3::new(0.95, 0.16, 0.025),
+            Vec3::new(0.95, 0.38, 0.045),
+        ];
+        let a = palette[rng.index(palette.len())];
+        let b = palette[rng.index(palette.len())];
+        let front = a.lerp(b, rng.range(0.15, 0.55)) * jitter;
+        let back = under * rng.range(0.90, 1.08);
+        return (
+            front,
+            back,
+            Vec3::new(1.0, 0.55, 0.20),
+            Vec3::new(1.0, 0.42, 0.08),
+        );
+    }
+    if matches!(shape, LeafShape::OakLobed) {
+        let olive = Vec3::new(0.26, 0.34, 0.055);
+        let emerald = Vec3::new(0.055, 0.36, 0.11);
+        let front = olive.lerp(emerald, rng.next_f32()).lerp(cfg, 0.35) * jitter;
+        let back = under * rng.range(0.90, 1.08);
+        return (
+            front,
+            back,
+            Vec3::new(0.60, 0.62, 0.22),
+            Vec3::new(0.55, 0.45, 0.10),
+        );
+    }
+    let front = Vec3::new(
+        cfg.x * jitter + warm * 0.20,
+        cfg.y * jitter + warm * 0.05,
+        cfg.z * jitter - warm * 0.12,
+    );
+    let back = under * rng.range(0.88, 1.08);
+    let vein = cfg.lerp(Vec3::new(0.65, 0.72, 0.32), 0.45);
+    let tip = cfg.lerp(Vec3::new(0.55, 0.48, 0.16), 0.25);
+    (front, back, vein, tip)
+}
+
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
 fn outline_resolution(shape: LeafShape) -> u32 {
     match shape {
-        LeafShape::Maple | LeafShape::Palmate => 20,
-        LeafShape::OakLobed | LeafShape::Serrated | LeafShape::Ginkgo => 18,
-        LeafShape::Needle | LeafShape::Willow => 10,
-        _ => 14,
+        LeafShape::Maple | LeafShape::Palmate => 96,
+        LeafShape::OakLobed | LeafShape::Serrated | LeafShape::Ginkgo => 80,
+        LeafShape::Needle | LeafShape::Willow => 32,
+        _ => 56,
     }
-}
-
-fn twig_point(t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    Vec3::new(
-        0.085 * (t * 2.8).sin() + 0.018 * (t * 11.0).sin(),
-        -0.47 + 0.93 * t,
-        0.035 * (t * std::f32::consts::PI).sin() - 0.018 * (t * 7.0).sin(),
-    )
 }
 
 fn leaf_frame(origin: Vec3, dir: Vec3, roll: f32) -> Frame {
@@ -472,10 +642,12 @@ fn rasterize(pass: &mut RasterPass, triangles: &[BakeTriangle], front_camera: bo
                     continue;
                 }
                 pass.depth[index] = depth;
-                let normal = (triangle.normals[0] * w0
-                    + triangle.normals[1] * w1
-                    + triangle.normals[2] * w2)
-                    .normalize_or_zero();
+                let normal = plus_z_normal(
+                    (triangle.normals[0] * w0
+                        + triangle.normals[1] * w1
+                        + triangle.normals[2] * w2)
+                        .normalize_or_zero(),
+                );
                 let uv = triangle.uvs[0] * w0 + triangle.uvs[1] * w1 + triangle.uvs[2] * w2;
                 let material = triangle.material;
                 let faces_camera = if front_camera {
@@ -494,14 +666,30 @@ fn rasterize(pass: &mut RasterPass, triangles: &[BakeTriangle], front_camera: bo
                 } else {
                     material.back
                 };
+                let along = (1.0 - uv.y).clamp(0.0, 1.0);
+                let across = ((uv.x - 0.5) * 2.0).clamp(-1.0, 1.0);
+                let edge_dark = (1.0 - across.abs() * 0.22).clamp(0.72, 1.0);
                 let light = if material.leaf {
-                    let vein = (-((uv.x - 0.5).abs() * 42.0)).exp();
-                    let edge_dark = (1.0 - (uv.x - 0.5).abs() * 0.45).clamp(0.72, 1.0);
-                    (0.84 + 0.16 * normal.z.abs()) * (1.0 - vein * 0.10) * edge_dark
+                    (0.84 + 0.16 * normal.z.abs()) * edge_dark
                 } else {
                     0.78 + 0.22 * normal.z.abs()
                 };
-                let color = (base * light).clamp(Vec3::ZERO, Vec3::ONE);
+                let mut color = base * light;
+                if material.leaf {
+                    let midrib = (-across.abs() * 95.0).exp() * (0.60 + 0.40 * (1.0 - along));
+                    let lateral = ((along * 11.0 - across.abs() * 4.5) * std::f32::consts::PI)
+                        .sin()
+                        .abs()
+                        .powf(18.0)
+                        * (1.0 - along * 0.55)
+                        * (1.0 - across.abs()).clamp(0.0, 1.0);
+                    let vein = (midrib * 0.42 + lateral * 0.18).clamp(0.0, 0.55);
+                    let tip_blend =
+                        (along.powi(3) * 0.28 + across.abs() * along * 0.10).clamp(0.0, 0.35);
+                    color = color.lerp(material.tip * light, tip_blend);
+                    color = color.lerp(material.vein * light, vein);
+                }
+                let color = color.clamp(Vec3::ZERO, Vec3::ONE);
                 let offset = index * 4;
                 pass.albedo.pixels[offset] = (color.x * 255.0).round() as u8;
                 pass.albedo.pixels[offset + 1] = (color.y * 255.0).round() as u8;
@@ -510,7 +698,7 @@ fn rasterize(pass: &mut RasterPass, triangles: &[BakeTriangle], front_camera: bo
                 let map_normal = if front_camera {
                     normal
                 } else {
-                    Vec3::new(-normal.x, normal.y, -normal.z)
+                    Vec3::new(-normal.x, normal.y, normal.z)
                 };
                 pass.normal.pixels[offset] = ((map_normal.x * 0.5 + 0.5) * 255.0).round() as u8;
                 pass.normal.pixels[offset + 1] = ((map_normal.y * 0.5 + 0.5) * 255.0).round() as u8;
@@ -529,6 +717,30 @@ fn rasterize(pass: &mut RasterPass, triangles: &[BakeTriangle], front_camera: bo
             }
         }
     }
+}
+
+fn plus_z_normal(normal: Vec3) -> Vec3 {
+    let mut n = if normal.length_squared() > 1.0e-10 {
+        normal.normalize()
+    } else {
+        Vec3::Z
+    };
+    if n.z < 0.0 {
+        n = -n;
+    }
+    const MIN_Z: f32 = 0.40;
+    if n.z < MIN_Z {
+        let max_xy = (1.0 - MIN_Z * MIN_Z).sqrt();
+        let xy = Vec2::new(n.x, n.y);
+        let length = xy.length();
+        let xy = if length > max_xy && length > 1.0e-6 {
+            xy * (max_xy / length)
+        } else {
+            xy
+        };
+        n = Vec3::new(xy.x, xy.y, MIN_Z);
+    }
+    n.normalize_or_zero()
 }
 
 fn apply_micro_ao(pass: &mut RasterPass) {

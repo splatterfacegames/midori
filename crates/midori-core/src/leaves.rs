@@ -906,7 +906,7 @@ fn generate_domed_boughs(
             .unwrap_or(Vec3::Y);
         let (tangent, bitangent) = create_basis(normal);
         let phase = rng.range(0.0, TAU);
-        let size = leaf.scale * rng.range(1.55, 1.95);
+        let size = leaf.scale * rng.range(1.85, 2.25);
         let center = leaf.position + normal * (size * 0.035);
         let uv_rotation = rng.range(-0.35, 0.35);
         let (uv_s, uv_c) = uv_rotation.sin_cos();

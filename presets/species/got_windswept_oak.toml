@@ -13,8 +13,8 @@ family = "space_colonization"
 notes = "Attractor-grown coastal oak with directional wind sculpt, negative-space crown windows and pipe-model limbs."
 
 [growth]
-attractor_count = 550
-influence_radius = 3.1
+attractor_count = 560
+influence_radius = 6.0
 kill_radius = 0.42
 step_length = 0.38
 phototropism = 0.28
@@ -51,14 +51,14 @@ buttress = 1.2
 shape = "spherical"
 offset = 0.22
 density = 1.0
-width_ratio = 1.32
+width_ratio = 1.90
 
 [leaves]
-count = 1700
+count = 1900
 min_level = 2
 size = 0.62
 size_variance = 0.22
-distribution = "both"
+distribution = "endpoint"
 geometry = "domed_bough"
 shape = "oak_lobed"
 up_influence = 0.34

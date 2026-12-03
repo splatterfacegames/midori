@@ -14,7 +14,7 @@ notes = "Terraced attractor-grown momiji with open negative-space windows and fi
 
 [growth]
 attractor_count = 500
-influence_radius = 2.6
+influence_radius = 5.0
 kill_radius = 0.34
 step_length = 0.30
 phototropism = 0.38
@@ -50,14 +50,14 @@ buttress = 1.1
 shape = "hemispherical"
 offset = 0.19
 density = 1.0
-width_ratio = 1.34
+width_ratio = 2.05
 
 [leaves]
-count = 1800
+count = 1900
 min_level = 2
 size = 0.52
 size_variance = 0.20
-distribution = "both"
+distribution = "endpoint"
 geometry = "domed_bough"
 shape = "maple"
 up_influence = 0.36

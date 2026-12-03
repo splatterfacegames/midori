@@ -22,6 +22,8 @@ const MAX_SEGMENTS_PER_STEM: usize = 6;
 const MAX_TWIG_STEPS: usize = 3;
 const ATTRACTOR_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 const TWIG_SEED: u64 = 0xD1B5_4A32_D192_ED03;
+const SCAFFOLD_SEED: u64 = 0x5CAFF0_1D5EED;
+const SMOOTHING_PASSES: usize = 2;
 
 #[derive(Debug, Clone)]
 struct Node {
@@ -44,6 +46,20 @@ struct BranchTask {
     parent_stem: u32,
     parent_offset: f32,
     level: u8,
+}
+
+#[derive(Debug)]
+struct BranchChain {
+    anchor: usize,
+    nodes: Vec<usize>,
+    parent_chain: Option<usize>,
+    children: Vec<usize>,
+    share: f32,
+    terminal: bool,
+    min_base: f32,
+    required_end: f32,
+    start_radius: f32,
+    end_radius: f32,
 }
 
 /// Conservative generation estimate for the space-colonization family.
@@ -127,10 +143,16 @@ pub fn generate_space_colonization(
 
     let mut attractors = scatter_attractors(species, &growth, &trunk, seed);
     let cell_size = growth.influence_radius.abs().max(0.1);
-    let mut grid = SpatialGrid::new(cell_size);
+    let scaffold = scaffold_nodes(trunk_node_count, seed);
+    let mut growth_grid = SpatialGrid::new(cell_size);
+    let mut avoid_grid = SpatialGrid::new(cell_size);
     for (index, node) in nodes.iter().enumerate() {
-        grid.insert(index, node.position);
+        avoid_grid.insert(index, node.position);
+        if scaffold.contains(&index) {
+            growth_grid.insert(index, node.position);
+        }
     }
+    let mut rest_steps = vec![0u8; nodes.len()];
 
     let estimated_cap = estimate_node_bound(species, &growth);
     let budget_cap = (trunk_node_count as u64)
@@ -141,13 +163,21 @@ pub fn generate_space_colonization(
 
     let max_steps = growth_step_limit(species, &growth);
     for _ in 0..max_steps {
+        for index in trunk_node_count..nodes.len() {
+            if rest_steps[index] > 0 {
+                rest_steps[index] -= 1;
+                if rest_steps[index] == 0 {
+                    growth_grid.insert(index, nodes[index].position);
+                }
+            }
+        }
         let mut nearest: Vec<Option<(usize, f32)>> = vec![None; attractors.len()];
         for (index, attractor) in attractors.iter_mut().enumerate() {
             if !attractor.alive {
                 continue;
             }
             if let Some((node, distance)) =
-                grid.nearest(attractor.position, growth.influence_radius, &nodes)
+                growth_grid.nearest(attractor.position, growth.influence_radius, &nodes)
             {
                 if distance <= growth.kill_radius {
                     attractor.alive = false;
@@ -189,7 +219,7 @@ pub fn generate_space_colonization(
             let candidate = position + direction * step;
 
             if segment_hits_window(position, candidate, &growth.crown_windows)
-                || grid.any_within_except(candidate, avoid_radius, node_index, &nodes)
+                || avoid_grid.any_within_except(candidate, avoid_radius, node_index, &nodes)
             {
                 kill_attractors(&mut attractors, influenced);
                 continue;
@@ -233,13 +263,19 @@ pub fn generate_space_colonization(
                 depth,
             });
             nodes[parent].children.push(index);
-            grid.insert(index, candidate);
+            rest_steps.push(0);
+            growth_grid.insert(index, candidate);
+            avoid_grid.insert(index, candidate);
+            growth_grid.remove(parent, nodes[parent].position);
+            if parent >= trunk_node_count {
+                rest_steps[parent] = 6;
+            }
         }
     }
 
     add_twigs(
         &mut nodes,
-        &mut grid,
+        &mut avoid_grid,
         &growth,
         seed,
         node_cap,
@@ -247,7 +283,9 @@ pub fn generate_space_colonization(
         trunk_node_count,
     )?;
 
-    let radii = pipe_model_radii(species, &growth, &nodes);
+    smooth_branch_chains(&mut nodes, trunk_node_count, &growth.crown_windows);
+    let (radii, branch_base) =
+        organic_branch_radii(species, &growth, &nodes, &trunk, trunk_node_count, seed);
 
     let mut tree = Tree::new(species.species.name.clone(), seed);
     tree.growth = Some(growth.clone());
@@ -264,9 +302,13 @@ pub fn generate_space_colonization(
     tree.stems.push(trunk_stem);
 
     let mut bindings: Vec<Option<(u32, f32)>> = vec![None; nodes.len()];
-    let trunk_span = trunk_node_count.saturating_sub(1).max(1) as f32;
+    let trunk_length = trunk.length().max(1.0e-6);
+    let mut trunk_distance = 0.0f32;
     for (index, binding) in bindings.iter_mut().enumerate().take(trunk_node_count) {
-        *binding = Some((0, index as f32 / trunk_span));
+        *binding = Some((0, (trunk_distance / trunk_length).clamp(0.0, 1.0)));
+        if let Some(segment) = trunk.segments.get(index) {
+            trunk_distance += segment.start.distance(segment.end);
+        }
     }
 
     let mut stack: Vec<BranchTask> = Vec::new();
@@ -308,10 +350,20 @@ pub fn generate_space_colonization(
                 .map(|pair| nodes[pair[1]].position.distance(nodes[pair[0]].position))
                 .sum();
             let id = tree.stems.len() as u32;
-            let mut stem = Stem::new(
-                id,
-                task.level.min(crate::constants::MAX_BRANCH_LEVELS as u8),
-            );
+            let chunk_base_radius = if chunk_start == 0 {
+                branch_base
+                    .get(&chunk[1])
+                    .copied()
+                    .unwrap_or(radii[chunk[0]])
+            } else {
+                radii[chunk[0]]
+            };
+            let level = if task.level >= 4 {
+                if chunk_base_radius > 0.012 { 2 } else { 3 }
+            } else {
+                task.level
+            };
+            let mut stem = Stem::new(id, level.min(crate::constants::MAX_BRANCH_LEVELS as u8));
             stem.parent_id = Some(parent_stem);
             stem.parent_offset = parent_offset;
 
@@ -321,8 +373,11 @@ pub fn generate_space_colonization(
                 let end = nodes[pair[1]].position;
                 let segment_length = start.distance(end);
                 let mut start_radius = radii[pair[0]];
-                if chunk_start == 0 && local_index == 0 {
-                    start_radius = radii[pair[1]];
+                if chunk_start == 0
+                    && local_index == 0
+                    && let Some(&base) = branch_base.get(&pair[1])
+                {
+                    start_radius = base;
                 }
                 stem.segments.push(Segment {
                     start,
@@ -501,7 +556,140 @@ fn add_twigs(
     Ok(())
 }
 
-fn pipe_model_radii(species: &Species, growth: &GrowthParams, nodes: &[Node]) -> Vec<f32> {
+fn scaffold_nodes(trunk_node_count: usize, seed: u64) -> Vec<usize> {
+    if trunk_node_count == 0 {
+        return Vec::new();
+    }
+    let top = trunk_node_count - 1;
+    let mut rng = Rng::from_seed(seed ^ SCAFFOLD_SEED);
+    let count = 3 + rng.index(3);
+    let mut scaffold = Vec::with_capacity(count);
+    for i in 0..count {
+        let fraction = if i + 1 == count {
+            1.0
+        } else {
+            let base = 0.32 + 0.68 * i as f32 / (count - 1).max(1) as f32;
+            (base + rng.range(-0.025, 0.025)).clamp(0.24, 0.92)
+        };
+        let index = (fraction * top as f32).round() as usize;
+        if !scaffold.contains(&index) {
+            scaffold.push(index);
+        }
+    }
+    scaffold
+}
+
+fn chaikin_smooth(points: &[Vec3], passes: usize) -> Vec<Vec3> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let mut current = points.to_vec();
+    for _ in 0..passes {
+        let mut next = current.clone();
+        for i in 1..current.len() - 1 {
+            let offset = |delta: i32| {
+                current[(i as i32 + delta).clamp(0, current.len() as i32 - 1) as usize]
+            };
+            next[i] = (offset(-4)
+                + offset(-3) * 8.0
+                + offset(-2) * 28.0
+                + offset(-1) * 56.0
+                + current[i] * 70.0
+                + offset(1) * 56.0
+                + offset(2) * 28.0
+                + offset(3) * 8.0
+                + offset(4))
+                / 256.0;
+        }
+        current = next;
+    }
+    current
+}
+
+fn max_turn_degrees(points: &[Vec3]) -> f32 {
+    let mut max_angle = 0.0f32;
+    for triple in points.windows(3) {
+        let a = (triple[1] - triple[0]).normalize_or_zero();
+        let b = (triple[2] - triple[1]).normalize_or_zero();
+        let angle = a.dot(b).clamp(-1.0, 1.0).acos().to_degrees();
+        max_angle = max_angle.max(angle);
+    }
+    max_angle
+}
+
+fn smooth_branch_chains(nodes: &mut [Node], trunk_node_count: usize, windows: &[CrownWindow]) {
+    let mut visited = vec![false; nodes.len()];
+    for flag in visited.iter_mut().take(trunk_node_count.min(nodes.len())) {
+        *flag = true;
+    }
+    for parent in 0..nodes.len() {
+        let children = nodes[parent].children.clone();
+        for child in children {
+            if child < trunk_node_count || visited[child] {
+                continue;
+            }
+            let mut path = vec![parent, child];
+            visited[child] = true;
+            let mut current = child;
+            while nodes[current].children.len() == 1 {
+                let next = nodes[current].children[0];
+                if next < trunk_node_count || visited[next] {
+                    break;
+                }
+                path.push(next);
+                visited[next] = true;
+                current = next;
+            }
+            if path.len() <= 2 {
+                continue;
+            }
+            let points: Vec<Vec3> = path.iter().map(|&index| nodes[index].position).collect();
+            let mut smoothed = chaikin_smooth(&points, SMOOTHING_PASSES);
+            let mut extra_passes = 0;
+            while max_turn_degrees(&smoothed) > 55.0 && extra_passes < 2 {
+                smoothed = chaikin_smooth(&smoothed, 1);
+                extra_passes += 1;
+            }
+            let clear = smoothed
+                .windows(2)
+                .all(|pair| !segment_hits_window(pair[0], pair[1], windows));
+            if !clear {
+                continue;
+            }
+            for (&index, position) in path.iter().zip(smoothed).skip(1) {
+                nodes[index].position = position;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn organic_branch_radii(
+    species: &Species,
+    growth: &GrowthParams,
+    nodes: &[Node],
+    trunk: &Stem,
+    trunk_node_count: usize,
+    seed: u64,
+) -> (Vec<f32>, HashMap<usize, f32>) {
+    let mut radii = vec![MIN_RADIUS; nodes.len()];
+    let mut branch_base = HashMap::new();
+    for (index, radius) in radii.iter_mut().enumerate().take(trunk_node_count) {
+        *radius = if index == 0 {
+            trunk
+                .segments
+                .first()
+                .map(|segment| segment.start_radius)
+                .unwrap_or(species.trunk.radius)
+        } else {
+            trunk
+                .segments
+                .get(index - 1)
+                .map(|segment| segment.end_radius)
+                .unwrap_or(species.trunk.radius)
+        };
+    }
+
     let mut terminal_counts = vec![0u32; nodes.len()];
     for index in (0..nodes.len()).rev() {
         terminal_counts[index] = if nodes[index].children.is_empty() {
@@ -515,14 +703,139 @@ fn pipe_model_radii(species: &Species, growth: &GrowthParams, nodes: &[Node]) ->
                 .max(1)
         };
     }
-    let total = terminal_counts.first().copied().unwrap_or(1).max(1) as f32;
     let exponent = growth.pipe_model_exponent.clamp(1.0, 4.0);
-    terminal_counts
-        .iter()
-        .map(|&count| {
-            (species.trunk.radius * (count as f32 / total).powf(1.0 / exponent)).max(MIN_RADIUS)
-        })
-        .collect()
+    let taper_rate = 3.2 / species.trunk.height.abs().max(1.0);
+
+    let mut chains: Vec<BranchChain> = Vec::new();
+    let mut stack: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    for index in (0..trunk_node_count).rev() {
+        for &child in nodes[index].children.iter().rev() {
+            if child >= trunk_node_count {
+                stack.push((index, child, None));
+            }
+        }
+    }
+    while let Some((anchor, child, parent_chain)) = stack.pop() {
+        let mut chain_nodes = vec![child];
+        let mut current = child;
+        while nodes[current].children.len() == 1 {
+            current = nodes[current].children[0];
+            chain_nodes.push(current);
+        }
+        let endpoint = *chain_nodes.last().unwrap();
+        let share = (terminal_counts[child] as f32 / terminal_counts[anchor].max(1) as f32)
+            .powf(1.0 / exponent)
+            .clamp(0.35, 1.0);
+        let id = chains.len();
+        chains.push(BranchChain {
+            anchor,
+            nodes: chain_nodes,
+            parent_chain,
+            children: Vec::new(),
+            share,
+            terminal: nodes[endpoint].children.is_empty(),
+            min_base: 0.0,
+            required_end: 0.0,
+            start_radius: 0.0,
+            end_radius: 0.0,
+        });
+        if let Some(parent) = parent_chain {
+            chains[parent].children.push(id);
+        }
+        for &grandchild in nodes[endpoint].children.iter().rev() {
+            stack.push((endpoint, grandchild, Some(id)));
+        }
+    }
+
+    for id in (0..chains.len()).rev() {
+        let chain = &chains[id];
+        let mut required_end = if chain.terminal {
+            0.004 + 0.004 * hash01(seed, *chain.nodes.last().unwrap())
+        } else {
+            MIN_RADIUS
+        };
+        let mut min_base: f32 = if chain.terminal { 0.010 } else { 0.012 };
+        for &child in &chain.children {
+            let child = &chains[child];
+            required_end = required_end.max(child.min_base / child.share.max(1.0e-3));
+        }
+        min_base = min_base.max(required_end);
+        let chain = &mut chains[id];
+        chain.min_base = min_base;
+        chain.required_end = required_end;
+    }
+
+    for id in 0..chains.len() {
+        let chain = &chains[id];
+        let parent_radius = match chain.parent_chain {
+            Some(parent) => chains[parent].end_radius,
+            None => radii[chain.anchor],
+        };
+        let start_radius = (parent_radius * chain.share)
+            .max(chain.min_base)
+            .min(parent_radius);
+        let length: f32 = chain
+            .nodes
+            .windows(2)
+            .map(|pair| nodes[pair[0]].position.distance(nodes[pair[1]].position))
+            .sum::<f32>()
+            + nodes[chain.anchor]
+                .position
+                .distance(nodes[chain.nodes[0]].position);
+        let end_radius = if chain.terminal {
+            let tip = 0.004 + 0.004 * hash01(seed, *chain.nodes.last().unwrap());
+            if start_radius > tip * 1.15 {
+                tip
+            } else {
+                (start_radius * 0.55).max(MIN_RADIUS).min(start_radius)
+            }
+        } else {
+            (start_radius * (-taper_rate * length).exp())
+                .max(chain.required_end)
+                .max(MIN_RADIUS)
+                .min(start_radius)
+        };
+        let chain = &mut chains[id];
+        chain.start_radius = start_radius;
+        chain.end_radius = end_radius;
+    }
+
+    for chain in &chains {
+        branch_base.insert(chain.nodes[0], chain.start_radius);
+        let mut points = Vec::with_capacity(chain.nodes.len() + 1);
+        points.push(chain.anchor);
+        points.extend_from_slice(&chain.nodes);
+        let mut lengths = Vec::with_capacity(points.len() - 1);
+        let mut total_length = 0.0f32;
+        for pair in points.windows(2) {
+            let length = nodes[pair[0]].position.distance(nodes[pair[1]].position);
+            lengths.push(length);
+            total_length += length;
+        }
+        let mut distance = 0.0f32;
+        for (index, &node) in chain.nodes.iter().enumerate() {
+            distance += lengths[index];
+            let t = if total_length > 1.0e-6 {
+                (distance / total_length).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let profile =
+                chain.end_radius + (chain.start_radius - chain.end_radius) * (1.0 - t).powf(1.15);
+            radii[node] = profile.max(MIN_RADIUS);
+        }
+    }
+    (radii, branch_base)
+}
+
+fn hash01(seed: u64, index: usize) -> f32 {
+    let mut h = seed ^ (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    (h >> 40) as f32 / (1u64 << 24) as f32
 }
 
 fn scatter_attractors(
@@ -539,17 +852,22 @@ fn scatter_attractors(
     let crown = &species.crown;
     let height = species.trunk.height.abs().max(0.5);
     let width = crown.width_ratio.abs().max(0.25);
-    let radius_x = height * 0.30 * width;
+    let radius_x = height * 0.56 * width;
     let radius_y = height * 0.29;
-    let radius_z = height * 0.26 * width;
+    let radius_z = height * (0.24 + 0.08 * width);
     let mut wind = Vec3::new(growth.wind_vector[0], 0.0, growth.wind_vector[2]);
     if wind.length_squared() > 1.0e-8 {
         wind = wind.normalize();
     } else {
         wind = Vec3::ZERO;
     }
+    let base = trunk
+        .segments
+        .first()
+        .map(|segment| segment.start)
+        .unwrap_or(Vec3::ZERO);
     let center =
-        trunk.tip() + wind * (growth.wind_strength * height * 0.16) - Vec3::Y * (radius_y * 0.72);
+        base + Vec3::Y * (height * 0.62) + wind * (height * (0.04 + 0.05 * growth.wind_strength));
 
     let mut attractors = Vec::with_capacity(count);
     let max_attempts = count.saturating_mul(200).max(1_000);
@@ -557,7 +875,7 @@ fn scatter_attractors(
         if attractors.len() >= count {
             break;
         }
-        let local = Vec3::new(
+        let mut local = Vec3::new(
             rng.range(-1.0, 1.0),
             rng.range(-1.0, 1.0),
             rng.range(-1.0, 1.0),
@@ -565,6 +883,11 @@ fn scatter_attractors(
         if local.length_squared() > 1.0 {
             continue;
         }
+        local.x = if attractors.len().is_multiple_of(2) {
+            local.x.abs()
+        } else {
+            -local.x.abs()
+        };
         let radial_limit = match crown.shape {
             CrownShape::Spherical | CrownShape::Hemispherical => 1.0,
             CrownShape::Conical => (1.0 - (local.y + 1.0) * 0.45).clamp(0.05, 1.0),
@@ -631,6 +954,12 @@ impl SpatialGrid {
 
     fn insert(&mut self, index: usize, point: Vec3) {
         self.cells.entry(self.key(point)).or_default().push(index);
+    }
+
+    fn remove(&mut self, index: usize, point: Vec3) {
+        if let Some(indices) = self.cells.get_mut(&self.key(point)) {
+            indices.retain(|&candidate| candidate != index);
+        }
     }
 
     fn nearest(&self, point: Vec3, radius: f32, nodes: &[Node]) -> Option<(usize, f32)> {

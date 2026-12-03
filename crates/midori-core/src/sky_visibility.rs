@@ -11,6 +11,12 @@ use glam::Vec3;
 /// Side length of the cubic sky-visibility volume.
 pub const SKY_VISIBILITY_SIDE: u32 = 32;
 
+pub const SKY_VISIBILITY_AO_FLOOR: f32 = 0.45;
+
+fn baked_ao(visibility: f32) -> f32 {
+    SKY_VISIBILITY_AO_FLOOR + (1.0 - SKY_VISIBILITY_AO_FLOOR) * visibility.clamp(0.0, 1.0)
+}
+
 /// A 32³ scalar sky-visibility field over a crown bounding box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkyVisibilityVolume {
@@ -70,7 +76,7 @@ impl SkyVisibilityVolume {
     /// Bake visibility into `COLOR_0.a`, preserving the existing RGB tint.
     pub fn bake_mesh_colors(&self, mesh: &mut Mesh) {
         for vertex in &mut mesh.vertices {
-            vertex.color.w = self.sample(vertex.position);
+            vertex.color.w = baked_ao(self.sample(vertex.position));
         }
     }
 
@@ -167,7 +173,7 @@ pub fn bake_sky_visibility(tree: &Tree, strength: f32) -> Option<SkyVisibilityVo
 
 /// Convenience for callers that already have a mutable vertex buffer.
 pub fn bake_vertex_sky_visibility(vertex: &mut Vertex, volume: &SkyVisibilityVolume) {
-    vertex.color.w = volume.sample(vertex.position);
+    vertex.color.w = baked_ao(volume.sample(vertex.position));
 }
 
 #[cfg(test)]
