@@ -649,6 +649,63 @@ pub fn generate_stand_preview_from_toml(
         .meadow_strata
         .iter()
         .any(|meadow| meadow.layer.geometry.is_some());
+    let instances: Vec<StandPreviewInstanceOutput> = preview
+        .instances
+        .iter()
+        .map(|instance| StandPreviewInstanceOutput {
+            preset: instance.preset.clone(),
+            state: instance.state.clone(),
+            stratum: instance.stratum.clone(),
+            seed: instance.seed as u32,
+            position: instance.position,
+            yaw: instance.yaw,
+            scale: instance.scale,
+            height_m: instance.height_m,
+            is_dead: instance.is_dead,
+        })
+        .collect();
+    let meadow_prototypes: Vec<NaturePrototypeOutput> = preview
+        .meadow_prototypes
+        .iter()
+        .map(|prototype| NaturePrototypeOutput {
+            name: prototype.name.clone(),
+            kind: groundcover_kind_name(prototype.kind).to_string(),
+            uses_card_atlas: false,
+            is_geometric: prototype.is_geometric,
+            alpha_mode: "opaque",
+            color_base: Some(prototype.color_base.clone()),
+            color_tip: Some(prototype.color_tip.clone()),
+            lods: prototype
+                .lods
+                .iter()
+                .map(|lod| MeshPreviewOutput::from_mesh(&lod.mesh, &lod.name))
+                .collect(),
+        })
+        .collect();
+    let meadow_scatter: Vec<StandMeadowScatterOutput> = preview
+        .meadow_scatter
+        .iter()
+        .map(|set| StandMeadowScatterOutput {
+            layer_name: set.stratum.clone(),
+            kind: stand
+                .meadow_strata
+                .get(set.stratum_index)
+                .map(|meadow| groundcover_kind_name(meadow.layer.kind).to_string())
+                .unwrap_or_default(),
+            instances: set
+                .instances
+                .iter()
+                .map(|instance| ScatterInstanceOutput {
+                    position: instance.position,
+                    yaw: instance.yaw,
+                    height: instance.height,
+                    width: instance.width,
+                    phase: instance.phase,
+                    color_variation: instance.color_variation,
+                })
+                .collect(),
+        })
+        .collect();
     let out = StandPreviewOutput {
         name: preview.name,
         biome: preview.biome,
@@ -660,6 +717,9 @@ pub fn generate_stand_preview_from_toml(
         is_geometric,
         alpha_mode: if is_geometric { "opaque" } else { "masked" },
         stats: preview.stats,
+        instances,
+        meadow_prototypes,
+        meadow_scatter,
     };
     serde_wasm_bindgen::to_value(&out)
         .map_err(|e| js_error("internal", format_args!("Serialization error: {e}")))
@@ -680,6 +740,42 @@ struct StandPreviewOutput {
     /// Alpha mode for those geometric strata (`"opaque"` when present).
     alpha_mode: &'static str,
     stats: StandTileStats,
+    instances: Vec<StandPreviewInstanceOutput>,
+    meadow_prototypes: Vec<NaturePrototypeOutput>,
+    meadow_scatter: Vec<StandMeadowScatterOutput>,
+}
+
+/// One ecologically placed tree instance for GPU instancing in the browser.
+#[derive(serde::Serialize)]
+struct StandPreviewInstanceOutput {
+    preset: String,
+    state: Option<String>,
+    stratum: String,
+    seed: u32,
+    position: [f32; 3],
+    yaw: f32,
+    scale: f32,
+    height_m: f32,
+    is_dead: bool,
+}
+
+/// Geometric meadow placements for one stand stratum.
+#[derive(serde::Serialize)]
+struct StandMeadowScatterOutput {
+    layer_name: String,
+    kind: String,
+    instances: Vec<ScatterInstanceOutput>,
+}
+
+/// One geometric meadow clump placement for GPU instancing.
+#[derive(serde::Serialize)]
+struct ScatterInstanceOutput {
+    position: [f32; 3],
+    yaw: f32,
+    height: f32,
+    width: f32,
+    phase: f32,
+    color_variation: f32,
 }
 
 // Serializable output structures

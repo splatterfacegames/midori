@@ -125,8 +125,8 @@ pub use stand::{
     validate_stand_package,
 };
 pub use stand_gen::{
-    StandExportOptions, StandPreviewData, StandRaster, StandTileInputs,
-    generate_stand_preview_in_memory, generate_stand_tiles,
+    StandExportOptions, StandPreviewData, StandPreviewInstance, StandPreviewMeadowPrototype,
+    StandRaster, StandTileInputs, generate_stand_preview_in_memory, generate_stand_tiles,
 };
 pub use textures::{RgbaTexture, TextureError, TextureSet, species_texture_seed};
 pub use tree::{BoundingBox, Leaf, Segment, Stem, Tree};

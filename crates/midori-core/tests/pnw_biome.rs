@@ -1,5 +1,6 @@
 //! Pacific Northwest temperate-rainforest biome acceptance tests.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use midori_core::{
@@ -7,9 +8,9 @@ use midori_core::{
     LeafGeometry, LodGenerationConfig, MaterialType, NaturePackageConfig, NaturePatch, NatureStand,
     Species, StandBudget, StandExportOptions, StandTileInputs, TextureSet,
     bake_bough_atlas_with_config, export_mesh, generate_geometric_prototype,
-    generate_lod_meshes_with_config, generate_stand_tiles, generate_tree,
-    geometric_meadow::MeadowForm, stand::inspect_glb_summary, validate_nature_package,
-    validate_stand_package,
+    generate_lod_meshes_with_config, generate_stand_preview_in_memory, generate_stand_tiles,
+    generate_tree, geometric_meadow::MeadowForm, stand::inspect_glb_summary,
+    validate_nature_package, validate_stand_package,
 };
 
 fn root() -> PathBuf {
@@ -348,4 +349,97 @@ fn pnw_floor_and_stand_presets_generate_and_validate() {
             "pnw_bigleaf_maple",
         )))
         .unwrap();
+}
+
+fn preview_species_map(stand: &NatureStand) -> BTreeMap<(String, Option<String>), Species> {
+    let mut map = BTreeMap::new();
+    for entry in stand.strata.iter().flat_map(|stratum| &stratum.species) {
+        let key = (entry.preset.clone(), entry.state.clone());
+        if map.contains_key(&key) {
+            continue;
+        }
+        let species =
+            Species::from_file_with_state(&root().join(&entry.preset), entry.state.as_deref())
+                .unwrap();
+        map.insert(key, species);
+    }
+    map
+}
+
+fn assert_centered_stand_preview(preset: &str) {
+    let stand = NatureStand::from_file(&root().join(format!("presets/stands/{preset}"))).unwrap();
+    let species_map = preview_species_map(&stand);
+    let tile_size_m = 64.0;
+    let preview = generate_stand_preview_in_memory(
+        &stand,
+        &species_map,
+        tile_size_m,
+        true,
+        [0.68, 0.64, 0.56],
+    )
+    .unwrap();
+    let half = tile_size_m * 0.5;
+
+    assert!(!preview.instances.is_empty(), "{preset}: no tree instances");
+    assert_eq!(
+        preview.instances.len(),
+        preview.stats.total_stems as usize,
+        "{preset}: instance count must match in-tile stems"
+    );
+    for instance in &preview.instances {
+        assert!(
+            instance.position[0].abs() <= half && instance.position[2].abs() <= half,
+            "{preset}: instance outside centered tile: {:?}",
+            instance.position
+        );
+        assert!(instance.height_m > 0.0, "{preset}: non-positive height");
+        assert!(
+            (0.35..=1.85).contains(&instance.scale),
+            "{preset}: scale {} out of range",
+            instance.scale
+        );
+    }
+
+    assert!(
+        !preview.meadow_prototypes.is_empty(),
+        "{preset}: no meadow prototypes"
+    );
+    for prototype in &preview.meadow_prototypes {
+        assert!(prototype.is_geometric, "{preset}: non-geometric prototype");
+        assert!(
+            !prototype.lods.is_empty(),
+            "{preset}: prototype without LODs"
+        );
+    }
+
+    assert!(
+        !preview.meadow_scatter.is_empty(),
+        "{preset}: no meadow scatter"
+    );
+    let meadow_instances: usize = preview
+        .meadow_scatter
+        .iter()
+        .map(|set| set.instances.len())
+        .sum();
+    assert!(meadow_instances > 0, "{preset}: empty meadow scatter");
+    assert!(
+        meadow_instances <= 10_000,
+        "{preset}: {meadow_instances} meadow instances exceeds preview cap"
+    );
+    for set in &preview.meadow_scatter {
+        for instance in &set.instances {
+            assert!(
+                instance.position[0].abs() <= half && instance.position[2].abs() <= half,
+                "{preset}: meadow instance outside centered tile: {:?}",
+                instance.position
+            );
+        }
+    }
+}
+
+#[test]
+fn stand_preview_exposes_centered_tree_instances_and_geometric_meadows() {
+    for preset in ["got_tsushima_meadow.toml", "pnw_old_growth_rainforest.toml"] {
+        assert_centered_stand_preview(preset);
+    }
 }

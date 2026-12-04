@@ -5,7 +5,7 @@ use crate::constants::TAU;
 use crate::export::{ExportConfig, ExportMetadata, export_mesh};
 use crate::geometric_meadow::generate_geometric_prototype;
 use crate::mesh::{MaterialType, Mesh, Submesh, Vertex};
-use crate::nature::NicheSample;
+use crate::nature::{GroundcoverKind, GroundcoverPrototypeLod, NicheSample};
 use crate::opaque_foliage::{
     FoliageRenderMode, append_opaque_rosette_tuft, append_sculpted_lobe, append_tapered_trunk_tube,
     species_bark_color, species_foliage_colors, srgb3_to_linear,
@@ -489,7 +489,7 @@ fn cover_at_point(wx: f32, wz: f32, stems: &[PlacedStem], grid: &SpatialGrid, ma
     1.0 - (-sum).exp()
 }
 
-fn generate_meadow_scatter(
+fn scatter_stand_meadow(
     stand: &NatureStand,
     tile: [i32; 2],
     tile_size: f32,
@@ -2321,8 +2321,7 @@ fn write_single_stand_tile(
         all_grid.insert(idx, s.wx, s.wz);
     }
 
-    let meadow_sets =
-        generate_meadow_scatter(stand, tile, tile_size, &eval, &stems, &all_grid, max_r);
+    let meadow_sets = scatter_stand_meadow(stand, tile, tile_size, &eval, &stems, &all_grid, max_r);
     let meadow_scatter = if meadow_sets.is_empty() {
         None
     } else {
@@ -2622,6 +2621,32 @@ fn write_single_stand_tile(
     ))
 }
 
+/// One ecologically placed tree instance for GPU instancing in the stand preview.
+#[derive(Debug, Clone)]
+pub struct StandPreviewInstance {
+    pub preset: String,
+    pub state: Option<String>,
+    pub stratum: String,
+    pub seed: u64,
+    pub position: [f32; 3],
+    pub yaw: f32,
+    /// Height scale relative to the species' unscaled base height.
+    pub scale: f32,
+    pub height_m: f32,
+    pub is_dead: bool,
+}
+
+/// Zero-alpha geometric meadow prototype used by the stand preview.
+#[derive(Debug, Clone)]
+pub struct StandPreviewMeadowPrototype {
+    pub name: String,
+    pub kind: GroundcoverKind,
+    pub is_geometric: bool,
+    pub color_base: String,
+    pub color_tip: String,
+    pub lods: Vec<GroundcoverPrototypeLod>,
+}
+
 /// Fast in-memory volumetric stand preview for the interactive WASM workbench (`/demo/`).
 /// Builds a self-contained tile (e.g. `48 m`) with optional synthetic winding sandy track
 /// exclusion mask so users can inspect Stand LOD 0, LOD 1, LOD 2, and bush edges live in WebGL!
@@ -2635,6 +2660,23 @@ pub struct StandPreviewData {
     pub lod1_mesh: Mesh,
     pub lod2_mesh: Mesh,
     pub stats: StandTileStats,
+    pub instances: Vec<StandPreviewInstance>,
+    pub meadow_prototypes: Vec<StandPreviewMeadowPrototype>,
+    pub meadow_scatter: Vec<MeadowScatterSet>,
+}
+
+fn species_base_height_m(species: &Species) -> f32 {
+    let is_rosette = species.generator.family == crate::species::GeneratorFamily::Rosette;
+    if is_rosette {
+        let blade = species
+            .rosette
+            .as_ref()
+            .map(|r| r.blade_length)
+            .unwrap_or(1.0);
+        (species.trunk.height + blade * 1.1).max(0.5)
+    } else {
+        (species.trunk.height * 1.18).max(0.6)
+    }
 }
 
 /// Build an in-memory volumetric stand preview using pre-loaded species profiles (no filesystem I/O,
@@ -2650,6 +2692,7 @@ pub fn generate_stand_preview_in_memory(
     let start = std::time::Instant::now();
     // Build lightweight analytical variant profiles directly from parsed species (instant in WASM!)
     let mut variants = Vec::new();
+    let mut base_heights: BTreeMap<(String, Option<String>), f32> = BTreeMap::new();
     let v_count = stand.stand.variants_per_species_size.clamp(1, 3);
     for (s_idx, stratum) in stand.strata.iter().enumerate() {
         for sp_entry in &stratum.species {
@@ -2660,6 +2703,9 @@ pub fn generate_stand_preview_in_memory(
                     sp_entry.preset, sp_entry.state
                 )));
             };
+            base_heights
+                .entry(key.clone())
+                .or_insert_with(|| species_base_height_m(raw));
             let mut dead_modes = vec![stratum.is_dead];
             if !stratum.is_dead
                 && stand.stand.condition.dieback > 0.0
@@ -2905,6 +2951,63 @@ pub fn generate_stand_preview_in_memory(
         }
     }
 
+    let instances: Vec<StandPreviewInstance> = stems
+        .iter()
+        .filter(|s| s.in_tile)
+        .map(|s| {
+            let variant = &library.variants[s.variant_index as usize];
+            let key = (variant.preset.clone(), variant.state.clone());
+            let base_height = base_heights
+                .get(&key)
+                .copied()
+                .unwrap_or(variant.height_m)
+                .max(0.01);
+            StandPreviewInstance {
+                preset: variant.preset.clone(),
+                state: variant.state.clone(),
+                stratum: variant.stratum.clone(),
+                seed: variant.seed,
+                position: [s.wx - half, s.wy, s.wz - half],
+                yaw: s.yaw,
+                scale: (s.height / base_height).clamp(0.35, 1.85),
+                height_m: s.height,
+                is_dead: variant.is_dead,
+            }
+        })
+        .collect();
+
+    let mut meadow_prototypes = Vec::new();
+    let mut meadow_scatter = Vec::new();
+    if !stand.meadow_strata.is_empty() {
+        for (index, meadow) in stand.meadow_strata.iter().enumerate() {
+            let Some(geometry) = &meadow.layer.geometry else {
+                continue;
+            };
+            let seed = stand.stand.seed
+                ^ ((index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                ^ 0x6D65_6164_6F77;
+            let prototype = generate_geometric_prototype(&meadow.layer, geometry, seed);
+            meadow_prototypes.push(StandPreviewMeadowPrototype {
+                name: prototype.name,
+                kind: prototype.kind,
+                is_geometric: true,
+                color_base: meadow.layer.color_base.clone(),
+                color_tip: meadow.layer.color_tip.clone(),
+                lods: prototype.lods,
+            });
+        }
+
+        meadow_scatter =
+            scatter_stand_meadow(stand, [0, 0], tile_size_m, &eval, &stems, &all_grid, max_r);
+        for set in &mut meadow_scatter {
+            for instance in &mut set.instances {
+                instance.position[0] -= half;
+                instance.position[2] -= half;
+            }
+        }
+        thin_preview_meadow_scatter(&mut meadow_scatter, 10_000);
+    }
+
     let in_tile_count = stems.iter().filter(|s| s.in_tile).count() as u32;
     let tile_area = (tile_size_m * tile_size_m).max(1.0);
     let mut strata_stats = Vec::with_capacity(stand.strata.len());
@@ -2966,5 +3069,42 @@ pub fn generate_stand_preview_in_memory(
         lod1_mesh,
         lod2_mesh,
         stats,
+        instances,
+        meadow_prototypes,
+        meadow_scatter,
     })
+}
+
+fn thin_preview_meadow_scatter(sets: &mut [MeadowScatterSet], max_instances: usize) {
+    let total: usize = sets.iter().map(|set| set.instances.len()).sum();
+    if total <= max_instances {
+        return;
+    }
+    if max_instances == 0 {
+        for set in sets {
+            set.instances.clear();
+        }
+        return;
+    }
+
+    let mut stride = total.div_ceil(max_instances);
+    loop {
+        let kept: usize = sets
+            .iter()
+            .map(|set| set.instances.len().div_ceil(stride))
+            .sum();
+        if kept <= max_instances {
+            break;
+        }
+        stride += 1;
+    }
+
+    for set in sets {
+        let mut index = 0;
+        set.instances.retain(|_| {
+            let keep = index % stride == 0;
+            index += 1;
+            keep
+        });
+    }
 }
