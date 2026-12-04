@@ -30,10 +30,12 @@ pub struct ExportConfig {
     /// Dedicated organ material roughness override when `MaterialType::Organ`
     /// is used (default 0.72).
     pub organ_roughness: Option<f32>,
-    /// Opt-in opaque foliage mode (`--foliage opaque`): no exported material uses
-    /// `alphaMode: "MASK"` or `"BLEND"`; foliage and organs render as closed
-    /// vertex-coloured opaque PBR meshes.
+    /// Opt-in opaque foliage mode (`--foliage opaque` / `--foliage geo3d`): no exported material
+    /// uses `alphaMode: "MASK"` or `"BLEND"`; foliage and organs render as opaque PBR meshes.
     pub opaque_foliage: bool,
+    /// When `opaque_foliage` is true, emit `doubleSided: true` on `leaves` and `organ` materials
+    /// so thin curved 3D geometric leaf blades and trumpet petals render cleanly from both sides.
+    pub double_sided_opaque_foliage: bool,
     /// Optional asset metadata for node naming and glTF extras.
     pub metadata: Option<ExportMetadata>,
     /// Opt-in 3D canopy sky-visibility volume written to
@@ -73,6 +75,7 @@ impl Default for ExportConfig {
             leaf_roughness: None,
             organ_roughness: None,
             opaque_foliage: false,
+            double_sided_opaque_foliage: false,
             metadata: None,
             sky_visibility: None,
         }
@@ -940,7 +943,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.85
+                        "roughnessFactor": 0.90
                     },
                     "normalTexture": { "index": 1 },
                     "doubleSided": false
@@ -951,7 +954,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.85
+                        "roughnessFactor": 0.90
                     },
                     "doubleSided": false
                 })
@@ -962,7 +965,7 @@ fn build_gltf_json(
                 "pbrMetallicRoughness": {
                     "baseColorTexture": { "index": 0 },
                     "metallicFactor": 0.0,
-                    "roughnessFactor": 0.85
+                    "roughnessFactor": 0.90
                 },
                 "normalTexture": { "index": 1 },
                 "doubleSided": false
@@ -973,7 +976,7 @@ fn build_gltf_json(
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [0.4, 0.3, 0.2, 1.0],
                     "metallicFactor": 0.0,
-                    "roughnessFactor": 0.85
+                    "roughnessFactor": 0.90
                 },
                 "doubleSided": false
             })
@@ -986,7 +989,8 @@ fn build_gltf_json(
                     "metallicFactor": 0.0,
                     "roughnessFactor": leaf_roughness
                 },
-                "doubleSided": true
+                "alphaMode": "OPAQUE",
+                "doubleSided": config.double_sided_opaque_foliage
             })
         } else if textured {
             json!({
@@ -1067,7 +1071,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.72
+                        "roughnessFactor": 0.80
                     },
                     "normalTexture": { "index": nrm },
                     "doubleSided": false
@@ -1077,7 +1081,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.72
+                        "roughnessFactor": 0.80
                     },
                     "doubleSided": false
                 }),
@@ -1089,7 +1093,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorTexture": { "index": alb },
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.72
+                        "roughnessFactor": 0.80
                     },
                     "normalTexture": { "index": nrm },
                     "doubleSided": false
@@ -1099,7 +1103,7 @@ fn build_gltf_json(
                     "pbrMetallicRoughness": {
                         "baseColorFactor": [0.75, 0.73, 0.68, 1.0],
                         "metallicFactor": 0.0,
-                        "roughnessFactor": 0.72
+                        "roughnessFactor": 0.80
                     },
                     "doubleSided": false
                 }),
@@ -1116,7 +1120,8 @@ fn build_gltf_json(
                     "metallicFactor": 0.0,
                     "roughnessFactor": organ_roughness
                 },
-                "doubleSided": false
+                "alphaMode": "OPAQUE",
+                "doubleSided": config.double_sided_opaque_foliage
             })
         } else if let Some(idx) = organ_idx {
             json!({
@@ -1311,6 +1316,10 @@ fn build_gltf_json(
             "scientific_name": metadata.scientific_name,
             "seed": metadata.seed,
             "lod_screen_heights": metadata.lod_screen_heights,
+            "foliage_attributes": {
+                "texcoord_1": ["crown_ao", "height_norm"],
+                "color_0": "linear_tint_ao_rgba_when_tint_ao"
+            }
         });
     }
     if let Some(volume) = &config.sky_visibility {

@@ -35,6 +35,7 @@ pub mod constants;
 pub mod error;
 pub mod export;
 pub mod generation;
+pub mod geo3d_foliage;
 pub mod geometric_meadow;
 pub mod impostor;
 pub mod leaves;
@@ -70,6 +71,7 @@ pub use generation::{
     GenerationBudget, GenerationError, GenerationEstimate, estimate_tree, generate_tree,
     generate_tree_with_budget,
 };
+pub use geo3d_foliage::{Geo3dResult, generate_geo3d_foliage_mesh};
 pub use geometric_meadow::{
     GRASS_BLADES_PER_CLUMP, GRASS_LOD0_VERTICES_PER_BLADE, GRASS_LOD1_VERTICES_PER_BLADE,
     GeometricMeadowConfig, MOSS_HUMMOCK_DEFAULT_OXALIS, MeadowForm, SALAL_DEFAULT_LEAVES,
