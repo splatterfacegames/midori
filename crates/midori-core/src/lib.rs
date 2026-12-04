@@ -74,10 +74,10 @@ pub use generation::{
 pub use geo3d_foliage::{Geo3dResult, generate_geo3d_foliage_mesh};
 pub use geometric_meadow::{
     GRASS_BLADES_PER_CLUMP, GRASS_LOD0_VERTICES_PER_BLADE, GRASS_LOD1_VERTICES_PER_BLADE,
-    GeometricMeadowConfig, MOSS_HUMMOCK_DEFAULT_OXALIS, MeadowForm, SALAL_DEFAULT_LEAVES,
-    SWORD_FERN_DEFAULT_FRONDS, build_grass_clump, build_moss_hummock, build_pampas_clump,
-    build_salal, build_sedge_clump, build_sword_fern, build_wildflower_clump,
-    generate_geometric_prototype, generate_meadow_prototype,
+    GeometricMeadowConfig, MOSS_HUMMOCK_DEFAULT_OXALIS, MeadowForm, PolynomialWindAttributes,
+    SALAL_DEFAULT_LEAVES, SWORD_FERN_DEFAULT_FRONDS, build_grass_clump, build_moss_hummock,
+    build_pampas_clump, build_salal, build_sedge_clump, build_sword_fern, build_wildflower_clump,
+    compute_polynomial_wind_attributes, generate_geometric_prototype, generate_meadow_prototype,
 };
 pub use impostor::{Impostor, bake_impostor};
 pub use leaves::{LeafConfig, add_leaves_to_tree, generate_leaf_mesh, place_leaves};
@@ -102,7 +102,8 @@ pub use opaque_foliage::FoliageRenderMode;
 pub use organs::{Organ, OrganKind};
 pub use rng::Rng;
 pub use sky_visibility::{
-    SKY_VISIBILITY_SIDE, SkyVisibilityVolume, bake_sky_visibility, bake_vertex_sky_visibility,
+    SHRUB_SKY_ACCESS_SIDE, SKY_VISIBILITY_AO_FLOOR, SKY_VISIBILITY_SIDE, SkyVisibilityVolume,
+    bake_mesh_sky_access_24, bake_sky_visibility, bake_vertex_sky_visibility,
 };
 pub use space_colonization::generate_space_colonization;
 pub use species::{

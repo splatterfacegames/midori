@@ -258,6 +258,8 @@ fn build_gltf_single(mesh: &Mesh, config: &ExportConfig) -> Result<GltfData, Exp
     let color0 = build_color0_buffer(mesh);
     binary.extend_from_slice(&color0);
 
+    let poly_wind_offsets = append_poly_wind_buffers(mesh, &mut binary);
+
     let indices_offset = binary.len();
     let indices = build_indices_buffer(mesh);
     binary.extend_from_slice(&indices);
@@ -281,6 +283,7 @@ fn build_gltf_single(mesh: &Mesh, config: &ExportConfig) -> Result<GltfData, Exp
             texcoord0_offset,
             texcoord1_offset,
             color0_offset,
+            poly_wind_offsets,
             indices_offset,
             min_pos,
             max_pos,
@@ -329,6 +332,8 @@ fn build_gltf_lods(lods: &LodMeshSet, config: &ExportConfig) -> Result<GltfData,
         let color0_offset = binary.len();
         binary.extend_from_slice(&build_color0_buffer(mesh));
 
+        let poly_wind_offsets = append_poly_wind_buffers(mesh, &mut binary);
+
         let indices_offset = binary.len();
         binary.extend_from_slice(&build_indices_buffer(mesh));
 
@@ -344,6 +349,7 @@ fn build_gltf_lods(lods: &LodMeshSet, config: &ExportConfig) -> Result<GltfData,
             texcoord0_offset,
             texcoord1_offset,
             color0_offset,
+            poly_wind_offsets,
             indices_offset,
             min_pos,
             max_pos,
@@ -509,12 +515,39 @@ struct MeshBufferInfo {
     texcoord0_offset: usize,
     texcoord1_offset: usize,
     color0_offset: usize,
+    /// Optional offsets for `[bend_x, bend_z, sag, bend_nx, bend_nz]` polynomial wind attributes.
+    poly_wind_offsets: Option<[usize; 5]>,
     indices_offset: usize,
     min_pos: [f32; 3],
     max_pos: [f32; 3],
     submeshes: Vec<Submesh>,
     /// Image index of this LOD's baked impostor atlas, when embedded.
     impostor_image: Option<usize>,
+}
+
+fn append_poly_wind_buffers(mesh: &Mesh, binary: &mut Vec<u8>) -> Option<[usize; 5]> {
+    let is_geo_flora = mesh
+        .submeshes
+        .iter()
+        .any(|s| s.material == MaterialType::GeometricFoliage);
+    if !is_geo_flora {
+        return None;
+    }
+    let pw = crate::geometric_meadow::compute_polynomial_wind_attributes(mesh);
+    let mut offsets = [0usize; 5];
+    for (slot, slice) in [&pw.bend_x, &pw.bend_z, &pw.sag, &pw.bend_nx, &pw.bend_nz]
+        .into_iter()
+        .enumerate()
+    {
+        offsets[slot] = binary.len();
+        for v in slice {
+            binary.extend_from_slice(&v.x.to_le_bytes());
+            binary.extend_from_slice(&v.y.to_le_bytes());
+            binary.extend_from_slice(&v.z.to_le_bytes());
+            binary.extend_from_slice(&v.w.to_le_bytes());
+        }
+    }
+    Some(offsets)
 }
 
 fn build_positions_buffer(mesh: &Mesh) -> Vec<u8> {
@@ -873,15 +906,52 @@ fn build_gltf_json(
             "COLOR_0": col_acc
         });
 
+        // Store shear-free polynomial wind+normal VEC4 accessors cleanly in primitive extras
+        // (`midori_polynomial_wind`) so strict glTF 2.0 parsers without custom-semantic extensions
+        // validate with zero errors while Tarragon/Godot/Three.js read exact binary accessors.
+        let poly_wind_extras = mesh_info.poly_wind_offsets.map(|pw_offsets| {
+            let mut accs = [0usize; 5];
+            for (slot, &offset) in pw_offsets.iter().enumerate() {
+                let bv_idx = buffer_views.len();
+                buffer_views.push(json!({
+                    "buffer": 0,
+                    "byteOffset": offset,
+                    "byteLength": vertex_count * 16,
+                    "target": 34962
+                }));
+                let acc_idx = accessors.len();
+                accessors.push(json!({
+                    "bufferView": bv_idx,
+                    "componentType": 5126,
+                    "count": vertex_count,
+                    "type": "VEC4"
+                }));
+                accs[slot] = acc_idx;
+            }
+            json!({
+                "midori_polynomial_wind": {
+                    "bend_x": accs[0],
+                    "bend_z": accs[1],
+                    "sag": accs[2],
+                    "bend_nx": accs[3],
+                    "bend_nz": accs[4]
+                }
+            })
+        });
+
         // One primitive per submesh so bark/leaf/impostor materials bind to
         // their own index ranges instead of sharing the first material.
         let primitives = if mesh_info.submeshes.is_empty() {
-            vec![json!({
+            let mut prim = json!({
                 "attributes": attributes,
                 "indices": idx_acc,
                 "mode": 4,  // TRIANGLES
                 "material": 0
-            })]
+            });
+            if let Some(ref extras) = poly_wind_extras {
+                prim["extras"] = extras.clone();
+            }
+            vec![prim]
         } else {
             let mut prims = Vec::with_capacity(mesh_info.submeshes.len());
             for sub in &mesh_info.submeshes {
@@ -908,12 +978,18 @@ fn build_gltf_json(
                     MaterialType::Organ => organ_material.unwrap_or(1),
                     MaterialType::GeometricFoliage => geometric_material.unwrap_or(1),
                 };
-                prims.push(json!({
+                let mut prim = json!({
                     "attributes": attributes,
                     "indices": sub_acc,
                     "mode": 4,
                     "material": material
-                }));
+                });
+                if sub.material == MaterialType::GeometricFoliage
+                    && let Some(ref extras) = poly_wind_extras
+                {
+                    prim["extras"] = extras.clone();
+                }
+                prims.push(prim);
             }
             prims
         };

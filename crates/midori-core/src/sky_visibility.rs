@@ -8,10 +8,14 @@ use crate::mesh::{Mesh, Vertex};
 use crate::tree::Tree;
 use glam::Vec3;
 
-/// Side length of the cubic sky-visibility volume.
+/// Side length of the cubic sky-visibility volume for trees.
 pub const SKY_VISIBILITY_SIDE: u32 = 32;
 
-pub const SKY_VISIBILITY_AO_FLOOR: f32 = 0.45;
+/// Side length of the 24³ voxel `skyAccess` sweep for dense shrubs, ferns, and thickets.
+pub const SHRUB_SKY_ACCESS_SIDE: u32 = 24;
+
+/// Relight-safe AO floor (>= 0.62) so shaded interiors never crush black under real-time lights.
+pub const SKY_VISIBILITY_AO_FLOOR: f32 = 0.62;
 
 fn baked_ao(visibility: f32) -> f32 {
     SKY_VISIBILITY_AO_FLOOR + (1.0 - SKY_VISIBILITY_AO_FLOOR) * visibility.clamp(0.0, 1.0)
@@ -28,7 +32,11 @@ pub struct SkyVisibilityVolume {
 
 impl SkyVisibilityVolume {
     pub fn new(origin: Vec3, extent: Vec3) -> Self {
-        let side = SKY_VISIBILITY_SIDE;
+        Self::with_side(origin, extent, SKY_VISIBILITY_SIDE)
+    }
+
+    pub fn with_side(origin: Vec3, extent: Vec3, side: u32) -> Self {
+        let side = side.max(4);
         Self {
             origin,
             extent: extent.max(Vec3::splat(0.001)),
@@ -176,6 +184,83 @@ pub fn bake_vertex_sky_visibility(vertex: &mut Vertex, volume: &SkyVisibilityVol
     vertex.color.w = baked_ao(volume.sample(vertex.position));
 }
 
+/// 24³ top-down 6-neighbor voxel `skyAccess` diffusion sweep for dense shrubs,
+/// wildflowers, ferns, and hedgerow thickets.
+///
+/// Accumulates projected triangle area `(0.5 * |n.y| + 0.25 * hypot(n.x, n.z))` into a
+/// `24³` grid and sweeps from top (`y = 23`) to bottom (`y = 0`) with 6-neighbor lateral
+/// diffusion `(2 * center + left + right + front + back) / 6` and Beer-Lambert attenuation.
+pub fn bake_mesh_sky_access_24(mesh: &Mesh, strength: f32) -> Option<SkyVisibilityVolume> {
+    if mesh.vertices.is_empty() || mesh.indices.len() < 3 {
+        return None;
+    }
+    let mut lo = Vec3::splat(f32::MAX);
+    let mut hi = Vec3::splat(f32::MIN);
+    for v in &mesh.vertices {
+        lo = lo.min(v.position);
+        hi = hi.max(v.position);
+    }
+    let pad = (hi - lo).max(Vec3::splat(0.05)) * 0.04;
+    lo -= pad;
+    hi += pad;
+    let extent = (hi - lo).max(Vec3::splat(0.05));
+    let side = SHRUB_SKY_ACCESS_SIDE;
+    let side_f = side as f32;
+    let cell = extent / side_f;
+    let cell_area = (cell.x * cell.z).max(1.0e-5);
+    let mut density = vec![0.0f32; (side * side * side) as usize];
+
+    for tri in mesh.indices.as_chunks::<3>().0 {
+        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        if i0 >= mesh.vertices.len() || i1 >= mesh.vertices.len() || i2 >= mesh.vertices.len() {
+            continue;
+        }
+        let p0 = mesh.vertices[i0].position;
+        let p1 = mesh.vertices[i1].position;
+        let p2 = mesh.vertices[i2].position;
+        let cross = (p1 - p0).cross(p2 - p0);
+        let area = 0.5 * cross.length();
+        if area <= 1.0e-7 {
+            continue;
+        }
+        let n = cross / (2.0 * area);
+        let projected = (0.5 * n.y.abs() + 0.25 * n.x.hypot(n.z)).clamp(0.15, 0.85);
+        let centroid = (p0 + p1 + p2) * (1.0 / 3.0);
+        let q = ((centroid - lo) / extent * side_f)
+            .floor()
+            .clamp(Vec3::ZERO, Vec3::splat(side_f - 1.0));
+        let idx = ((q.y as u32 * side + q.z as u32) * side + q.x as u32) as usize;
+        density[idx] += (area * projected) / cell_area;
+    }
+
+    let mut volume = SkyVisibilityVolume::with_side(lo, extent, side);
+    let atten_k = 0.5 * strength.max(0.0);
+    // Top-down sweep (y = side-1 down to 0) with 6-neighbor lateral diffusion.
+    let mut prev_layer = vec![1.0f32; (side * side) as usize];
+    let mut curr_layer = vec![1.0f32; (side * side) as usize];
+    for y in (0..side).rev() {
+        for z in 0..side {
+            for x in 0..side {
+                let c_idx = (z * side + x) as usize;
+                let center = prev_layer[c_idx];
+                let left = prev_layer[(z * side + x.saturating_sub(1)) as usize];
+                let right = prev_layer[(z * side + (x + 1).min(side - 1)) as usize];
+                let back = prev_layer[(z.saturating_sub(1) * side + x) as usize];
+                let front = prev_layer[((z + 1).min(side - 1) * side + x) as usize];
+                let incoming = (2.0 * center + left + right + back + front) / 6.0;
+                let v_idx = ((y * side + z) * side + x) as usize;
+                let transmit = (-atten_k * density[v_idx]).exp();
+                let vis = (incoming * transmit).clamp(0.0, 1.0);
+                curr_layer[c_idx] = vis;
+                volume.values[v_idx] = vis;
+            }
+        }
+        std::mem::swap(&mut prev_layer, &mut curr_layer);
+    }
+
+    Some(volume)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +283,38 @@ mod tests {
         assert!(top > 0.5);
         assert!(a.values.iter().all(|v| (0.0..=1.0).contains(v)));
         assert_eq!(a.to_u8_bytes().len(), 32 * 32 * 32);
+    }
+
+    #[test]
+    fn shrub_24_voxel_sweep_attenuates_bottom_and_respects_relight_floor() {
+        let mut mesh = Mesh::new();
+        // Horizontal canopy lid at y = 1.0 over [0..1] x [0..1], plus ground blade at y = 0.0.
+        let lid = [
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(1.0, 1.0, 0.0),
+            Vec3::new(1.0, 1.0, 1.0),
+            Vec3::new(0.0, 1.0, 1.0),
+        ];
+        for p in lid {
+            mesh.vertices
+                .push(Vertex::new(p, Vec3::Y, glam::Vec2::ZERO));
+        }
+        mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+        mesh.vertices.push(Vertex::new(
+            Vec3::new(0.5, 0.0, 0.5),
+            Vec3::Y,
+            glam::Vec2::ZERO,
+        ));
+        let vol = bake_mesh_sky_access_24(&mesh, 1.5).unwrap();
+        assert_eq!(vol.side, 24);
+        let top_vis = vol.sample(Vec3::new(0.5, 1.0, 0.5));
+        let bot_vis = vol.sample(Vec3::new(0.5, 0.05, 0.5));
+        assert!(top_vis >= bot_vis);
+        vol.bake_mesh_colors(&mut mesh);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v.color.w >= SKY_VISIBILITY_AO_FLOOR - 1e-5)
+        );
     }
 }

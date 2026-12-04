@@ -277,8 +277,19 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
             leaf_back_albedo.pixels[i * 4 + 3] = 0;
         }
     }
-    leaf_albedo.dilate_alpha_rgb(2);
-    leaf_back_albedo.dilate_alpha_rgb(2);
+    // 6-pass frontier-BFS RGB dilation across ALL synchronized bough maps eliminates
+    // dark albedo, normal, and roughness halos down through mip 3-4!
+    let alpha_mask: Vec<u8> = leaf_albedo
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|px| px[3])
+        .collect();
+    leaf_albedo.dilate_rgb_from_mask(&alpha_mask, 6);
+    leaf_back_albedo.dilate_rgb_from_mask(&alpha_mask, 6);
+    front.normal.dilate_rgb_from_mask(&alpha_mask, 6);
+    front.packed.dilate_rgb_from_mask(&alpha_mask, 6);
 
     BoughAtlas {
         leaf_albedo,
@@ -923,7 +934,8 @@ fn apply_micro_ao(pass: &mut RasterPass) {
                     occlusion += (dz * 20.0).clamp(0.0, 0.22);
                 }
             }
-            let ao = (1.0 - occlusion).clamp(0.45, 1.0);
+            // Relight-safe micro-AO floor (>= 0.62) prevents crushed black interiors under real-time lighting.
+            let ao = (1.0 - occlusion).clamp(0.62, 1.0);
             pass.packed.pixels[index * 4 + 2] =
                 (source.pixels[index * 4 + 2] as f32 * ao).round() as u8;
         }

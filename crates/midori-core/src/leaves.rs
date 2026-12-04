@@ -751,7 +751,18 @@ impl CanopyContext {
                     } else {
                         v.normal
                     };
-                    v.normal = geom.lerp(local, blend).try_normalize().unwrap_or(local);
+                    let mut bent = geom.lerp(local, blend).try_normalize().unwrap_or(local);
+                    // Anti-crease clump normal projection: keep card normals inside the positive
+                    // outward clump hemisphere (dot >= 0.35) so overlapping domed boughs never
+                    // produce dark self-shadowing creases!
+                    const MIN_OUTWARD_DOT: f32 = 0.35;
+                    let d_out = bent.dot(out);
+                    if d_out < MIN_OUTWARD_DOT {
+                        bent = (bent + out * (MIN_OUTWARD_DOT - d_out))
+                            .try_normalize()
+                            .unwrap_or(out);
+                    }
+                    v.normal = bent;
                 }
                 if tint {
                     // Bake smooth crown-depth interior AO and root-to-crown height into TEXCOORD_1

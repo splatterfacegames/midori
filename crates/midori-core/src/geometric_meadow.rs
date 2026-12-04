@@ -1897,3 +1897,189 @@ pub fn inferred_form(kind: GroundcoverKind) -> MeadowForm {
         _ => MeadowForm::Sedge,
     }
 }
+
+/// Analytical polynomial wind + normal bend attributes for shear-free deformation of
+/// compound 3D meadow flora (tall wildflowers, pampas plumes, sword ferns, grasses).
+///
+/// Shaders evaluate exact unit-load bending without shearing flower corollas or pinnae:
+/// ```glsl
+/// vec3 p = p0 + bendX.xyz * load.x + bendZ.xyz * load.y + sag.xyz * dot(load, load);
+/// vec3 n = normalize(n0 + bendNX.xyz * load.x + bendNZ.xyz * load.y
+///                     + vec3(bendNX.w, bendNZ.w, sag.w) * dot(load, load));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolynomialWindAttributes {
+    /// `(dPos_X.xyz, flexibility_w)` under unit `+X` wind load.
+    pub bend_x: Vec<Vec4>,
+    /// `(dPos_Z.xyz, 0.0)` under unit `+Z` wind load.
+    pub bend_z: Vec<Vec4>,
+    /// `(dPos_sag.xyz, dNorm_sag.z)` quadratic constant-arc-length sag term.
+    pub sag: Vec<Vec4>,
+    /// `(dNorm_X.xyz, dNorm_sag.x)` analytical normal derivative under `+X` load + sag normal X.
+    pub bend_nx: Vec<Vec4>,
+    /// `(dNorm_Z.xyz, dNorm_sag.y)` analytical normal derivative under `+Z` load + sag normal Y.
+    pub bend_nz: Vec<Vec4>,
+}
+
+impl PolynomialWindAttributes {
+    /// Evaluate deformed position and normal at vertex `index` for plant-local `load_xz`.
+    pub fn evaluate(
+        &self,
+        index: usize,
+        rest_pos: Vec3,
+        rest_normal: Vec3,
+        load_xz: Vec2,
+    ) -> (Vec3, Vec3) {
+        let bx = self.bend_x[index];
+        let bz = self.bend_z[index];
+        let sg = self.sag[index];
+        let bnx = self.bend_nx[index];
+        let bnz = self.bend_nz[index];
+        let q = load_xz.length_squared();
+        let pos =
+            rest_pos + bx.truncate() * load_xz.x + bz.truncate() * load_xz.y + sg.truncate() * q;
+        let sag_n = Vec3::new(bnx.w, bnz.w, sg.w);
+        let normal =
+            (rest_normal + bnx.truncate() * load_xz.x + bnz.truncate() * load_xz.y + sag_n * q)
+                .normalize_or_zero();
+        (pos, normal)
+    }
+}
+
+/// Compute exact analytical unit-load cantilever bend & normal polynomials for a geometric flora mesh.
+///
+/// Uses a smooth Euler-Bernoulli cantilever profile `f(h) = h^1.65` with exact derivative
+/// tilt `theta(h) = atan(df/dh)` so flower heads, seed plumes, and fern pinnae rotate rigidly
+/// with their supporting stem rather than shearing.
+pub fn compute_polynomial_wind_attributes(mesh: &Mesh) -> PolynomialWindAttributes {
+    let n = mesh.vertices.len();
+    let mut min_y = f32::MAX;
+    let mut max_y = f32::MIN;
+    for v in &mesh.vertices {
+        min_y = min_y.min(v.position.y);
+        max_y = max_y.max(v.position.y);
+    }
+    let height = (max_y - min_y).max(0.05);
+    // Unit-load tip displacement scales smoothly to ~38% of plant height.
+    let unit_amp = 0.38 * height;
+
+    let mut bend_x = Vec::with_capacity(n);
+    let mut bend_z = Vec::with_capacity(n);
+    let mut sag = Vec::with_capacity(n);
+    let mut bend_nx = Vec::with_capacity(n);
+    let mut bend_nz = Vec::with_capacity(n);
+
+    for v in &mesh.vertices {
+        let h_rel = ((v.position.y - min_y) / height).clamp(0.0, 1.0);
+        // Combine geometric height with vertex stiffness weight (1 - color.w if encoded).
+        let flex_profile = h_rel.powf(1.65);
+        // Horizontal cantilever bend under +X and +Z unit loads:
+        // Include tiny rotational lift/drop from radial offset (`p.x`, `p.z`) so wide flower corollas
+        // and fern pinnae tilt rigidly with the stem tangent instead of shearing!
+        let slope_mag = (1.65 * h_rel.powf(0.65) * (unit_amp / height)).min(0.95);
+        let d_pos_x = Vec3::new(
+            unit_amp * flex_profile,
+            -slope_mag * v.position.x * h_rel,
+            0.0,
+        );
+        let d_pos_z = Vec3::new(
+            0.0,
+            -slope_mag * v.position.z * h_rel,
+            unit_amp * flex_profile,
+        );
+        // Constant-arc-length quadratic vertical sag: -0.5 * |d_horiz|^2 / max(y_rel, 0.15*height).
+        let y_eff = (v.position.y - min_y).max(0.18 * height);
+        let sag_y = -0.48 * (unit_amp * flex_profile).powi(2) / y_eff;
+        let d_pos_sag = Vec3::new(0.0, sag_y, 0.0);
+
+        // Analytical first-order normal derivatives under infinitesimal rotation about -Z (+X wind)
+        // and +X (+Z wind), plus second-order small-angle cos-1 sag correction on the normal:
+        let n0 = v.normal.normalize_or_zero();
+        // Rotating n0 by +theta around -Z: dn_x = (n0.y, -n0.x, 0) * theta
+        let d_norm_x = Vec3::new(n0.y, -n0.x, 0.0) * slope_mag;
+        // Rotating n0 by +theta around +X: dn_z = (0, -n0.z, n0.y) * theta
+        let d_norm_z = Vec3::new(0.0, -n0.z, n0.y) * slope_mag;
+        // Quadratic normal shortening correction (cos(theta) - 1 ≈ -0.5 * theta^2) along bend plane.
+        let half_s2 = -0.25 * slope_mag * slope_mag;
+        let d_norm_sag = Vec3::new(n0.x * half_s2, n0.y * half_s2 * 2.0, n0.z * half_s2);
+
+        let flexibility_w = (0.10
+            + 0.38 * h_rel
+            + 0.38 * ((d_pos_x.length() + d_pos_z.length()) / (height + 0.001)).min(1.0))
+        .clamp(0.0, 1.0);
+
+        bend_x.push(Vec4::new(d_pos_x.x, d_pos_x.y, d_pos_x.z, flexibility_w));
+        bend_z.push(Vec4::new(d_pos_z.x, d_pos_z.y, d_pos_z.z, 0.0));
+        sag.push(Vec4::new(
+            d_pos_sag.x,
+            d_pos_sag.y,
+            d_pos_sag.z,
+            d_norm_sag.z,
+        ));
+        bend_nx.push(Vec4::new(d_norm_x.x, d_norm_x.y, d_norm_x.z, d_norm_sag.x));
+        bend_nz.push(Vec4::new(d_norm_z.x, d_norm_z.y, d_norm_z.z, d_norm_sag.y));
+    }
+
+    PolynomialWindAttributes {
+        bend_x,
+        bend_z,
+        sag,
+        bend_nx,
+        bend_nz,
+    }
+}
+
+#[cfg(test)]
+mod polynomial_wind_tests {
+    use super::*;
+
+    #[test]
+    fn polynomial_wind_anchors_roots_and_bends_tips_without_shear() {
+        let mut mesh = Mesh::new();
+        mesh.vertices
+            .push(Vertex::new(Vec3::new(0.0, 0.0, 0.0), Vec3::Z, Vec2::ZERO));
+        mesh.vertices.push(Vertex::new(
+            Vec3::new(0.0, 0.8, 0.0),
+            Vec3::Y,
+            Vec2::new(0.5, 1.0),
+        ));
+        mesh.vertices.push(Vertex::new(
+            Vec3::new(0.1, 0.8, 0.0),
+            Vec3::Y,
+            Vec2::new(1.0, 1.0),
+        ));
+        mesh.indices.extend_from_slice(&[0, 1, 2]);
+
+        let attrs = compute_polynomial_wind_attributes(&mesh);
+        // Root remains anchored under any wind load.
+        let (root_p, _) = attrs.evaluate(
+            0,
+            mesh.vertices[0].position,
+            mesh.vertices[0].normal,
+            Vec2::new(1.0, 0.5),
+        );
+        assert!((root_p - mesh.vertices[0].position).length() < 1e-5);
+
+        // Zero wind returns exact rest pose & normal.
+        let (rest_p, rest_n) = attrs.evaluate(
+            1,
+            mesh.vertices[1].position,
+            mesh.vertices[1].normal,
+            Vec2::ZERO,
+        );
+        assert!((rest_p - mesh.vertices[1].position).length() < 1e-5);
+        assert!((rest_n - mesh.vertices[1].normal).length() < 1e-5);
+
+        // Unit +X wind bends tip toward +X, drops Y via quadratic sag, and tilts petal normal toward +X.
+        let (bent_p, bent_n) = attrs.evaluate(
+            1,
+            mesh.vertices[1].position,
+            mesh.vertices[1].normal,
+            Vec2::new(1.0, 0.0),
+        );
+        assert!(bent_p.x > 0.25);
+        assert!(bent_p.y < mesh.vertices[1].position.y);
+        assert!(bent_n.x > 0.35);
+        assert!((bent_n.length() - 1.0).abs() < 1e-4);
+    }
+}

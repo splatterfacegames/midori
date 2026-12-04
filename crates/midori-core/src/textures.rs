@@ -149,59 +149,161 @@ impl RgbaTexture {
 
     /// Bleed RGB colours from opaque texels outward into transparent texels while
     /// keeping alpha untouched, eliminating dark mipmap/cutout fringes.
+    /// Uses a frontier-BFS ring expansion so multi-pass dilation (e.g. 6–12 passes)
+    /// touches only the active boundary ring rather than re-scanning the entire atlas.
     pub fn dilate_alpha_rgb(&mut self, passes: u32) {
-        if self.width == 0 || self.height == 0 {
+        if self.width == 0 || self.height == 0 || passes == 0 {
+            return;
+        }
+        let mask: Vec<u8> = self
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| px[3])
+            .collect();
+        self.dilate_rgb_from_mask(&mask, passes);
+    }
+
+    /// Frontier-BFS RGB dilation driven by an external per-texel alpha mask
+    /// (`alpha >= 24` = seeded interior). Keeps this texture's own alpha intact so
+    /// normal/roughness/transmission maps can bleed cleanly across cutout boundaries.
+    pub fn dilate_rgb_from_mask(&mut self, alpha_mask: &[u8], passes: u32) {
+        let total = (self.width * self.height) as usize;
+        if self.width == 0 || self.height == 0 || passes == 0 || alpha_mask.len() < total {
             return;
         }
         let w = self.width as i32;
         let h = self.height as i32;
-        let mut seeded = vec![false; (self.width * self.height) as usize];
-        for (i, px) in self.pixels.as_chunks::<4>().0.iter().enumerate() {
-            seeded[i] = px[3] >= 24;
+        let mut seeded = vec![false; total];
+        let mut queued = vec![false; total];
+        for i in 0..total {
+            seeded[i] = alpha_mask[i] >= 24;
         }
-        for _ in 0..passes {
-            let prev = self.pixels.clone();
-            let prev_seeded = seeded.clone();
-            for y in 0..h {
-                for x in 0..w {
-                    let idx = (y * w + x) as usize;
-                    if prev_seeded[idx] {
+
+        // Seed initial frontier: unseeded pixels adjacent to at least one seeded pixel.
+        let mut frontier: Vec<usize> = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) as usize;
+                if seeded[idx] {
+                    continue;
+                }
+                let mut touches_seeded = false;
+                'probe: for dy in -1..=1 {
+                    let ny = y + dy;
+                    if ny < 0 || ny >= h {
                         continue;
                     }
-                    let mut r_sum = 0.0f32;
-                    let mut g_sum = 0.0f32;
-                    let mut b_sum = 0.0f32;
-                    let mut w_sum = 0.0f32;
-                    for dy in -1..=1 {
-                        for dx in -1..=1 {
-                            if dx == 0 && dy == 0 {
-                                continue;
-                            }
-                            let nx = x + dx;
-                            let ny = y + dy;
-                            if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                                continue;
-                            }
-                            let nidx = (ny * w + nx) as usize;
-                            if !prev_seeded[nidx] {
-                                continue;
-                            }
-                            let weight = if dx == 0 || dy == 0 { 1.0 } else { 0.7 };
-                            let p = &prev[nidx * 4..nidx * 4 + 4];
-                            r_sum += p[0] as f32 * weight;
-                            g_sum += p[1] as f32 * weight;
-                            b_sum += p[2] as f32 * weight;
-                            w_sum += weight;
+                    for dx in -1..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x + dx;
+                        if nx < 0 || nx >= w {
+                            continue;
+                        }
+                        if seeded[(ny * w + nx) as usize] {
+                            touches_seeded = true;
+                            break 'probe;
                         }
                     }
-                    if w_sum > 0.0 {
-                        self.pixels[idx * 4] = (r_sum / w_sum).round() as u8;
-                        self.pixels[idx * 4 + 1] = (g_sum / w_sum).round() as u8;
-                        self.pixels[idx * 4 + 2] = (b_sum / w_sum).round() as u8;
-                        seeded[idx] = true;
+                }
+                if touches_seeded {
+                    queued[idx] = true;
+                    frontier.push(idx);
+                }
+            }
+        }
+
+        let mut next_frontier: Vec<usize> = Vec::new();
+        let mut updates: Vec<(usize, [u8; 3])> = Vec::new();
+
+        for _ in 0..passes {
+            if frontier.is_empty() {
+                break;
+            }
+            updates.clear();
+            next_frontier.clear();
+
+            for &idx in &frontier {
+                let x = (idx as i32) % w;
+                let y = (idx as i32) / w;
+                let mut r_sum = 0.0f32;
+                let mut g_sum = 0.0f32;
+                let mut b_sum = 0.0f32;
+                let mut w_sum = 0.0f32;
+                for dy in -1..=1 {
+                    let ny = y + dy;
+                    if ny < 0 || ny >= h {
+                        continue;
+                    }
+                    for dx in -1..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x + dx;
+                        if nx < 0 || nx >= w {
+                            continue;
+                        }
+                        let nidx = (ny * w + nx) as usize;
+                        if !seeded[nidx] {
+                            continue;
+                        }
+                        let weight = if dx == 0 || dy == 0 { 1.0 } else { 0.7 };
+                        let p = &self.pixels[nidx * 4..nidx * 4 + 4];
+                        r_sum += p[0] as f32 * weight;
+                        g_sum += p[1] as f32 * weight;
+                        b_sum += p[2] as f32 * weight;
+                        w_sum += weight;
+                    }
+                }
+                if w_sum > 0.0 {
+                    updates.push((
+                        idx,
+                        [
+                            (r_sum / w_sum).round() as u8,
+                            (g_sum / w_sum).round() as u8,
+                            (b_sum / w_sum).round() as u8,
+                        ],
+                    ));
+                }
+            }
+
+            // Commit the whole ring synchronously (identical wave semantics to double-buffering)
+            // and push newly exposed neighbors into `next_frontier`.
+            for &(idx, rgb) in &updates {
+                self.pixels[idx * 4] = rgb[0];
+                self.pixels[idx * 4 + 1] = rgb[1];
+                self.pixels[idx * 4 + 2] = rgb[2];
+                seeded[idx] = true;
+            }
+            for &(idx, _) in &updates {
+                let x = (idx as i32) % w;
+                let y = (idx as i32) / w;
+                for dy in -1..=1 {
+                    let ny = y + dy;
+                    if ny < 0 || ny >= h {
+                        continue;
+                    }
+                    for dx in -1..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x + dx;
+                        if nx < 0 || nx >= w {
+                            continue;
+                        }
+                        let nidx = (ny * w + nx) as usize;
+                        if !seeded[nidx] && !queued[nidx] {
+                            queued[nidx] = true;
+                            next_frontier.push(nidx);
+                        }
                     }
                 }
             }
+
+            std::mem::swap(&mut frontier, &mut next_frontier);
         }
     }
 
