@@ -381,6 +381,256 @@ fn impostor_quads(min: Vec3, max: Vec3) -> Mesh {
     mesh
 }
 
+/// Number of azimuth views per elevation ring in a multi-view parallax impostor atlas.
+pub const MULTIVIEW_AZIMUTHS: u32 = 8;
+/// Two elevation rings matching Valley's 8×2 parallax impostor specification (`9°` and `47°`).
+pub const MULTIVIEW_ELEVATIONS_DEG: [f32; 2] = [9.0, 47.0];
+
+/// Synchronized 8×2 multi-view parallax depth-tile impostor atlas set for mid/far flora
+/// (`TarragonSwardField` Ring 3 & `tarragon_sward_impostor.gdshader`).
+#[derive(Debug, Clone)]
+pub struct MultiViewImpostorAtlas {
+    /// Width & height in pixels of each individual view cell.
+    pub cell_res: u32,
+    /// Bounding sphere center in model space.
+    pub center: Vec3,
+    /// Bounding sphere diameter in meters (`heightSpan` in shader).
+    pub diameter: f32,
+    /// 8×2 atlas: `RGB` = albedo, `A` = coverage.
+    pub color_atlas: RgbaTexture,
+    /// 8×2 atlas: `RGB` = view-local normal (`*0.5 + 0.5`), `A` = parallax depth biased by `128/255`.
+    pub tissue_atlas: RgbaTexture,
+    /// 8×2 atlas: `RGB` = botanical transmittance tint, `A` = exact surface depth biased by `128/255`.
+    pub light_atlas: RgbaTexture,
+}
+
+/// Bake a synchronized 8-azimuth × 2-elevation (`9°`, `47°`) parallax depth-tile impostor atlas
+/// from any Midori 3D flora mesh (wildflower, fern, pampas, salal, or shrub).
+pub fn bake_multiview_impostor(
+    mesh: &Mesh,
+    albedo_tint: Vec3,
+    cell_res: u32,
+) -> Option<MultiViewImpostorAtlas> {
+    if mesh.vertices.is_empty() || mesh.indices.len() < 3 {
+        return None;
+    }
+    let cell = cell_res.clamp(32, 256);
+    let (min, max) = content_bounds(mesh);
+    let center = (min + max) * 0.5;
+    let mut max_r2 = 0.0f32;
+    for v in &mesh.vertices {
+        max_r2 = max_r2.max((v.position - center).length_squared());
+    }
+    let radius = max_r2.sqrt().max(0.05) * 1.04;
+    let diameter = radius * 2.0;
+
+    let atlas_w = cell * MULTIVIEW_AZIMUTHS;
+    let atlas_h = cell * 2;
+    let mut color_atlas = RgbaTexture::new(atlas_w, atlas_h);
+    let mut tissue_atlas = RgbaTexture::new(atlas_w, atlas_h);
+    let mut light_atlas = RgbaTexture::new(atlas_w, atlas_h);
+
+    for (elev_i, &elev_deg) in MULTIVIEW_ELEVATIONS_DEG.iter().enumerate() {
+        let elev = elev_deg.to_radians();
+        let ce = elev.cos();
+        let se = elev.sin();
+        for az_i in 0..MULTIVIEW_AZIMUTHS {
+            let az = (az_i as f32 / MULTIVIEW_AZIMUTHS as f32) * std::f32::consts::TAU;
+            // View direction pointing FROM origin TOWARD camera (matches `projectRay` in shader).
+            let fwd = Vec3::new(az.sin() * ce, se, az.cos() * ce).normalize();
+            let right = Vec3::new(az.cos(), 0.0, -az.sin()).normalize();
+            let up = fwd.cross(right).normalize();
+
+            let mut depth_buf = vec![f32::NEG_INFINITY; (cell * cell) as usize];
+            let mut tile_col = RgbaTexture::new(cell, cell);
+            let mut tile_tissue = RgbaTexture::new(cell, cell);
+            let mut tile_light = RgbaTexture::new(cell, cell);
+
+            for tri in mesh.indices.as_chunks::<3>().0 {
+                let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                if i0 >= mesh.vertices.len()
+                    || i1 >= mesh.vertices.len()
+                    || i2 >= mesh.vertices.len()
+                {
+                    continue;
+                }
+                let verts = [&mesh.vertices[i0], &mesh.vertices[i1], &mesh.vertices[i2]];
+                let proj: [(f32, f32, f32); 3] = std::array::from_fn(|k| {
+                    let rel = (verts[k].position - center) / diameter;
+                    let u = 0.5 + rel.dot(right);
+                    let v = 0.5 + rel.dot(up);
+                    let d = 0.5 + rel.dot(fwd); // [0..1], 0.5 = mid-plane, >0.5 = nearer camera
+                    (u * cell as f32, (1.0 - v) * cell as f32, d)
+                });
+
+                let (x0, y0, d0) = proj[0];
+                let (x1, y1, d1) = proj[1];
+                let (x2, y2, d2) = proj[2];
+                let edge = |ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32| {
+                    (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+                };
+                let area = edge(x0, y0, x1, y1, x2, y2);
+                if area.abs() < 1e-7 {
+                    continue;
+                }
+                let min_x = x0.min(x1).min(x2).floor().max(0.0) as u32;
+                let max_x = x0.max(x1).max(x2).ceil().min(cell as f32) as u32;
+                let min_y = y0.min(y1).min(y2).floor().max(0.0) as u32;
+                let max_y = y0.max(y1).max(y2).ceil().min(cell as f32) as u32;
+
+                for py in min_y..max_y {
+                    for px in min_x..max_x {
+                        let cx = px as f32 + 0.5;
+                        let cy = py as f32 + 0.5;
+                        let w0 = edge(x1, y1, x2, y2, cx, cy);
+                        let w1 = edge(x2, y2, x0, y0, cx, cy);
+                        let w2 = edge(x0, y0, x1, y1, cx, cy);
+                        let inside = (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0)
+                            || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
+                        if !inside {
+                            continue;
+                        }
+                        let inv_a = 1.0 / area;
+                        let b0 = w0 * inv_a;
+                        let b1 = w1 * inv_a;
+                        let b2 = w2 * inv_a;
+                        let d = b0 * d0 + b1 * d1 + b2 * d2;
+                        let idx = (py * cell + px) as usize;
+                        if d <= depth_buf[idx] {
+                            continue;
+                        }
+                        depth_buf[idx] = d;
+                        let n_world =
+                            (verts[0].normal * b0 + verts[1].normal * b1 + verts[2].normal * b2)
+                                .normalize_or_zero();
+                        let h_shade = (0.72
+                            + 0.28
+                                * ((verts[0].uv.y * b0 + verts[1].uv.y * b1 + verts[2].uv.y * b2)
+                                    .clamp(0.0, 1.0)))
+                        .clamp(0.55, 1.0);
+                        let col = (albedo_tint * h_shade).clamp(Vec3::ZERO, Vec3::ONE);
+                        let depth_u8 = (d.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        let trans =
+                            (col * Vec3::new(0.85, 1.10, 0.55)).clamp(Vec3::ZERO, Vec3::ONE);
+
+                        tile_col.set(
+                            px,
+                            py,
+                            [
+                                (col.x * 255.0).round() as u8,
+                                (col.y * 255.0).round() as u8,
+                                (col.z * 255.0).round() as u8,
+                                255,
+                            ],
+                        );
+                        tile_tissue.set(
+                            px,
+                            py,
+                            [
+                                ((n_world.x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                                ((n_world.y * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                                ((n_world.z * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8,
+                                depth_u8,
+                            ],
+                        );
+                        tile_light.set(
+                            px,
+                            py,
+                            [
+                                (trans.x * 255.0).round() as u8,
+                                (trans.y * 255.0).round() as u8,
+                                (trans.z * 255.0).round() as u8,
+                                depth_u8,
+                            ],
+                        );
+                    }
+                }
+            }
+
+            // Dilate each tile independently BEFORE blitting into the atlas so adjacent views
+            // can NEVER bleed across tile boundaries!
+            let mask: Vec<u8> = tile_col
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[3])
+                .collect();
+            tile_col.dilate_rgb_from_mask(&mask, 6);
+            tile_tissue.dilate_rgb_from_mask(&mask, 6);
+            tile_light.dilate_rgb_from_mask(&mask, 6);
+
+            let ox = az_i * cell;
+            let oy = elev_i as u32 * cell;
+            for py in 0..cell {
+                for px in 0..cell {
+                    color_atlas.set(ox + px, oy + py, tile_col.get(px, py));
+                    tissue_atlas.set(ox + px, oy + py, tile_tissue.get(px, py));
+                    light_atlas.set(ox + px, oy + py, tile_light.get(px, py));
+                }
+            }
+        }
+    }
+
+    Some(MultiViewImpostorAtlas {
+        cell_res: cell,
+        center,
+        diameter,
+        color_atlas,
+        tissue_atlas,
+        light_atlas,
+    })
+}
+
+#[cfg(test)]
+mod multiview_tests {
+    use super::*;
+
+    #[test]
+    fn multiview_8x2_impostor_bakes_all_16_depth_tiles_cleanly() {
+        let mut mesh = Mesh::new();
+        // Crossed 3D botanical clump (2 orthogonal tilted cards + top corolla disc).
+        let quads = [
+            [
+                Vec3::new(-0.22, 0.0, 0.0),
+                Vec3::new(0.22, 0.0, 0.0),
+                Vec3::new(0.20, 0.52, 0.06),
+                Vec3::new(-0.20, 0.52, 0.06),
+            ],
+            [
+                Vec3::new(0.0, 0.0, -0.22),
+                Vec3::new(0.0, 0.0, 0.22),
+                Vec3::new(-0.06, 0.52, 0.20),
+                Vec3::new(-0.06, 0.52, -0.20),
+            ],
+            [
+                Vec3::new(-0.18, 0.48, -0.18),
+                Vec3::new(0.18, 0.48, -0.18),
+                Vec3::new(0.18, 0.48, 0.18),
+                Vec3::new(-0.18, 0.48, 0.18),
+            ],
+        ];
+        for q in quads {
+            let base = mesh.vertices.len() as u32;
+            let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero();
+            for (k, p) in q.into_iter().enumerate() {
+                mesh.vertices
+                    .push(Vertex::new(p, n, Vec2::new((k & 1) as f32, (k / 2) as f32)));
+            }
+            mesh.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        let baked = bake_multiview_impostor(&mesh, Vec3::new(0.90, 0.88, 0.72), 32)
+            .expect("wildflower multiview impostor should bake");
+        assert_eq!(baked.color_atlas.width, 32 * 8);
+        assert_eq!(baked.color_atlas.height, 32 * 2);
+        assert_eq!(baked.tissue_atlas.width, 32 * 8);
+        assert_eq!(baked.light_atlas.height, 32 * 2);
+        assert!(baked.diameter > 0.1);
+        assert!(baked.color_atlas.alpha_coverage() > 0.05);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

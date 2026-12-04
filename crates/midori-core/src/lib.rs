@@ -57,6 +57,7 @@ pub mod stand;
 pub mod stand_gen;
 pub mod textures;
 pub mod tree;
+pub mod wind_rig;
 
 pub use bough_baker::{
     BoughAtlas, BoughBakeConfig, bake_bough_atlas, bake_bough_atlas_with_config,
@@ -79,7 +80,10 @@ pub use geometric_meadow::{
     build_pampas_clump, build_salal, build_sedge_clump, build_sword_fern, build_wildflower_clump,
     compute_polynomial_wind_attributes, generate_geometric_prototype, generate_meadow_prototype,
 };
-pub use impostor::{Impostor, bake_impostor};
+pub use impostor::{
+    Impostor, MULTIVIEW_AZIMUTHS, MULTIVIEW_ELEVATIONS_DEG, MultiViewImpostorAtlas, bake_impostor,
+    bake_multiview_impostor,
+};
 pub use leaves::{LeafConfig, add_leaves_to_tree, generate_leaf_mesh, place_leaves};
 pub use lod::{
     LodGenerationConfig, LodLevelConfig, LodMesh, LodMeshSet, LodStats, generate_lod_meshes,
@@ -133,6 +137,9 @@ pub use stand_gen::{
 };
 pub use textures::{RgbaTexture, TextureError, TextureSet, species_texture_seed};
 pub use tree::{BoundingBox, Leaf, Segment, Stem, Tree};
+pub use wind_rig::{
+    ScrubWindAttributes, WindJoint, compute_scrub_cane_lever, extract_tree_wind_joints,
+};
 
 #[cfg(test)]
 mod tests {
