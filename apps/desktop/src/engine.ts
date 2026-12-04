@@ -342,6 +342,24 @@ export interface StandTileStats {
   strata: StandStratumStats[];
 }
 
+export interface StandPreviewInstance {
+  preset: string;
+  state?: string | null;
+  stratum: string;
+  seed: number;
+  position: [number, number, number];
+  yaw: number;
+  scale: number;
+  height_m: number;
+  is_dead: boolean;
+}
+
+export interface StandMeadowScatterSet {
+  layer_name: string;
+  kind: string;
+  instances: ScatterInstance[];
+}
+
 export interface StandPreview {
   name: string;
   biome: string;
@@ -350,7 +368,12 @@ export interface StandPreview {
   lod0: NatureMesh;
   lod1: NatureMesh;
   lod2: NatureMesh;
+  is_geometric?: boolean;
+  alpha_mode?: string;
   stats: StandTileStats;
+  instances?: StandPreviewInstance[];
+  meadow_prototypes?: NaturePrototype[];
+  meadow_scatter?: StandMeadowScatterSet[];
 }
 
 /** Preview a volumetric NatureStand TOML in-memory (ground + Stand LOD 0/1/2 + stats). */

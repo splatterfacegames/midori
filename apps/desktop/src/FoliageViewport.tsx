@@ -2,20 +2,59 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Viewport3DController } from '@jethac/tools-frontend-stack/viewports';
-import type {
-  LodMesh,
-  MaterialMaps,
-  NatureMesh,
-  NaturePreview,
-  RgbaMap,
-  ScatterInstance,
-  StandPreview,
+import {
+  Generator,
+  type LodMesh,
+  type MaterialMaps,
+  type NatureMesh,
+  type NaturePreview,
+  type RgbaMap,
+  type ScatterInstance,
+  type StandPreview,
+  type StandPreviewInstance,
 } from './engine';
+import { SPECIES_TOML_MAP_JSON } from './presets';
 import {
   LOOKDEV_COMMON_GLSL,
   SKY_DOME_FRAGMENT_SHADER,
   SKY_DOME_VERTEX_SHADER,
 } from './lookdevShaders';
+
+const STAND_SPECIES_TOMLS: Record<string, string> = JSON.parse(SPECIES_TOML_MAP_JSON) as Record<
+  string,
+  string
+>;
+
+interface CachedStandSpeciesAsset {
+  lods: LodMesh[];
+  maps: MaterialMaps;
+}
+
+const standSpeciesAssetCache = new Map<string, CachedStandSpeciesAsset>();
+
+function getOrBuildStandSpeciesAsset(
+  preset: string,
+  state?: string | null,
+): CachedStandSpeciesAsset | null {
+  const key = `${preset}::${state ?? ''}`;
+  const cached = standSpeciesAssetCache.get(key);
+  if (cached) return cached;
+  const toml = STAND_SPECIES_TOMLS[preset];
+  if (!toml) return null;
+  let gen: Generator | null = null;
+  try {
+    gen = state ? Generator.fromTomlWithState(toml, state) : Generator.fromToml(toml);
+    const lods = gen.generate(42, false);
+    const maps = gen.generateMaps();
+    const asset: CachedStandSpeciesAsset = { lods, maps };
+    standSpeciesAssetCache.set(key, asset);
+    return asset;
+  } catch {
+    return null;
+  } finally {
+    gen?.free();
+  }
+}
 
 export type LightingMood = 'tsushima' | 'pnw' | 'golden' | 'day' | 'mist';
 export type CameraAnglePreset = 'hero' | 'overview';
@@ -1781,7 +1820,528 @@ export function FoliageViewport({
       const groundObj = buildOpaqueMesh(standPreview.ground, 0.95, false, false);
       ctx.contentGroup.add(groundObj);
 
-      if (activeMesh.indices.length > 0) {
+      const standInstances = standPreview.instances ?? [];
+      let renderedHeroStand = false;
+
+      if (standLod === 0 && standInstances.length > 0) {
+        const groups = new Map<
+          string,
+          { preset: string; state: string | null; isDead: boolean; items: StandPreviewInstance[] }
+        >();
+        for (const inst of standInstances) {
+          const key = `${inst.preset}::${inst.state ?? ''}::${inst.is_dead ? 'dead' : 'live'}`;
+          let entry = groups.get(key);
+          if (!entry) {
+            entry = {
+              preset: inst.preset,
+              state: inst.state ?? null,
+              isDead: Boolean(inst.is_dead),
+              items: [],
+            };
+            groups.set(key, entry);
+          }
+          entry.items.push(inst);
+        }
+
+        const uniqueSpeciesCount = new Set(standInstances.map((i) => `${i.preset}::${i.state ?? ''}`)).size;
+        const preferredLodIndex = uniqueSpeciesCount <= 4 ? 0 : 1;
+        const dummy = new THREE.Object3D();
+
+        for (const group of groups.values()) {
+          const asset = getOrBuildStandSpeciesAsset(group.preset, group.state);
+          if (!asset || asset.lods.length === 0) continue;
+          const treeLod = asset.lods[Math.min(preferredLodIndex, asset.lods.length - 1)] ?? asset.lods[0];
+          const treeMaps = asset.maps;
+          const vCount = treeLod.vertices.positions.length / 3;
+          if (vCount === 0 || treeLod.indices.length === 0) continue;
+
+          const posArr = Float32Array.from(treeLod.vertices.positions);
+          const nrmArr = Float32Array.from(treeLod.vertices.normals);
+          const uvArr = Float32Array.from(treeLod.vertices.uvs);
+          const colArr =
+            treeLod.vertices.colors && treeLod.vertices.colors.length === vCount * 4
+              ? Float32Array.from(treeLod.vertices.colors)
+              : null;
+
+          let treeMinY = Infinity;
+          let treeMaxY = -Infinity;
+          for (let i = 1; i < posArr.length; i += 3) {
+            if (posArr[i] < treeMinY) treeMinY = posArr[i];
+            if (posArr[i] > treeMaxY) treeMaxY = posArr[i];
+          }
+          const treeHeight = Math.max(0.5, treeMaxY - treeMinY);
+
+          for (const sub of treeLod.submeshes) {
+            if (sub.index_count === 0) continue;
+            const isBark = sub.material === 'bark' || sub.material === 'upper_bark';
+            const isUpperBark = sub.material === 'upper_bark';
+            const isOrgan = sub.material === 'organ';
+            const isImpostor = sub.material === 'impostor';
+            if (group.isDead && !isBark) continue;
+
+            const subIndices = treeLod.indices.slice(sub.index_start, sub.index_start + sub.index_count);
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
+            geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+            geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(subIndices), 1));
+
+            let hasTintAo = false;
+            if (colArr) {
+              const rgb = new Float32Array(vCount * 3);
+              for (let i = 0; i < vCount; i++) {
+                const r = colArr[i * 4];
+                const g = colArr[i * 4 + 1];
+                const b = colArr[i * 4 + 2];
+                const ao = colArr[i * 4 + 3];
+                if (ao > 0.01 && ao < 0.999) hasTintAo = true;
+                const mul = isBark ? 1.0 : Math.max(0.45, ao > 0.01 ? ao : 1.0);
+                rgb[i * 3] = (r > 0.001 ? r : 1.0) * mul;
+                rgb[i * 3 + 1] = (g > 0.001 ? g : 1.0) * mul;
+                rgb[i * 3 + 2] = (b > 0.001 ? b : 1.0) * mul;
+              }
+              if (hasTintAo || !isBark) {
+                geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+              }
+            }
+
+            let mat: THREE.MeshStandardMaterial;
+            if (isBark) {
+              const barkAlbedoMap = isUpperBark
+                ? treeMaps.upper_bark_albedo ?? treeMaps.bark_albedo
+                : treeMaps.bark_albedo;
+              const barkNormalMap = isUpperBark
+                ? treeMaps.upper_bark_normal ?? treeMaps.bark_normal
+                : treeMaps.bark_normal;
+              mat = new THREE.MeshStandardMaterial({
+                color: '#ffffff',
+                roughness: isUpperBark ? 0.78 : 0.88,
+                metalness: 0.0,
+              });
+              mat.map = createDataTexture(barkAlbedoMap.rgba, true, true, maxAniso);
+              mat.normalMap = createDataTexture(barkNormalMap.rgba, false, true, maxAniso);
+              mat.normalScale = new THREE.Vector2(1.3, 1.3);
+              const coatTex = treeMaps.bark_coating
+                ? createDataTexture(treeMaps.bark_coating.rgba, false, true, maxAniso)
+                : null;
+              if (coatTex) mat.userData.extraTextures = [coatTex];
+
+              mat.onBeforeCompile = (shader) => {
+                shader.uniforms.uTime = shared.uTime;
+                shader.uniforms.uWindDir = shared.uWindDir;
+                shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+                shader.uniforms.uSunDir = shared.uSunDir;
+                shader.uniforms.uSunColor = shared.uSunColor;
+                shader.uniforms.uHorizonColor = shared.uHorizonColor;
+                shader.uniforms.uMistDensity = shared.uMistDensity;
+                shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
+                shader.uniforms.uHasBarkCoating = { value: coatTex ? 1.0 : 0.0 };
+                shader.uniforms.uBarkCoatingMap = { value: coatTex };
+                shader.vertexShader = shader.vertexShader
+                  .replace(
+                    '#include <common>',
+                    `#include <common>
+                    varying vec3 vLookdevWorldPos;
+                    varying vec3 vBarkWorldNormal;
+                    varying vec2 vBarkCoatUv;`,
+                  )
+                  .replace(
+                    '#include <worldpos_vertex>',
+                    `#include <worldpos_vertex>
+                    #ifdef USE_INSTANCING
+                    vLookdevWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+                    vBarkWorldNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+                    #else
+                    vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                    vBarkWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+                    #endif
+                    vBarkCoatUv = uv;`,
+                  );
+                shader.fragmentShader = shader.fragmentShader
+                  .replace(
+                    '#include <common>',
+                    `#include <common>
+                    uniform float uTime;
+                    uniform vec2 uWindDir;
+                    uniform float uCloudShadowStrength;
+                    uniform vec3 uSunDir;
+                    uniform vec3 uSunColor;
+                    uniform vec3 uHorizonColor;
+                    uniform float uMistDensity;
+                    uniform float uMistHeightFalloff;
+                    uniform float uHasBarkCoating;
+                    uniform sampler2D uBarkCoatingMap;
+                    varying vec3 vLookdevWorldPos;
+                    varying vec3 vBarkWorldNormal;
+                    varying vec2 vBarkCoatUv;
+                    ${LOOKDEV_COMMON_GLSL}`,
+                  )
+                  .replace(
+                    '#include <color_fragment>',
+                    `#include <color_fragment>
+                    if (uHasBarkCoating > 0.5) {
+                      vec3 coat = texture2D(uBarkCoatingMap, vBarkCoatUv).rgb;
+                      float upMask = smoothstep(-0.1, 0.72, vBarkWorldNormal.y);
+                      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.16, 0.05), coat.r * (0.42 + 0.50 * upMask) * 0.72);
+                      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.36, 0.25), coat.g * 0.34);
+                      diffuseColor.rgb *= mix(1.0, 0.62, coat.b * 0.55);
+                    }`,
+                  )
+                  .replace(
+                    '#include <opaque_fragment>',
+                    `float barkCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                    outgoingLight *= barkCloud;
+                    outgoingLight = midoriAerialMist(
+                      outgoingLight, vLookdevWorldPos, cameraPosition,
+                      uSunDir, uHorizonColor, uSunColor, uMistDensity, uMistHeightFalloff
+                    );
+                    #include <opaque_fragment>`,
+                  );
+              };
+            } else {
+              const mapSource = isImpostor
+                ? treeLod.impostor_atlas?.rgba
+                : isOrgan
+                  ? treeMaps.organ_albedo?.rgba ?? treeMaps.leaf_card.rgba
+                  : treeMaps.leaf_card.rgba;
+              mat = new THREE.MeshStandardMaterial({
+                color: '#ffffff',
+                vertexColors: Boolean(colArr),
+                alphaTest: mapSource ? 0.28 : 0.0,
+                alphaToCoverage: Boolean(mapSource),
+                side: THREE.DoubleSide,
+                roughness: isOrgan ? 0.64 : 0.76,
+                metalness: 0.0,
+              });
+              if (mapSource) {
+                mat.map = createDataTexture(mapSource, true, false, maxAniso);
+              }
+              if (!isImpostor && !isOrgan && treeMaps.leaf_normal?.rgba) {
+                mat.normalMap = createDataTexture(treeMaps.leaf_normal.rgba, false, false, maxAniso);
+                mat.normalScale = new THREE.Vector2(0.55, 0.55);
+              }
+              const leafOpticsTex =
+                !isImpostor && treeMaps.leaf_roughness_transmission?.rgba
+                  ? createDataTexture(treeMaps.leaf_roughness_transmission.rgba, false, false, maxAniso)
+                  : null;
+              if (leafOpticsTex) mat.userData.extraTextures = [leafOpticsTex];
+
+              mat.onBeforeCompile = (shader) => {
+                shader.uniforms.uTime = shared.uTime;
+                shader.uniforms.uWindStrength = shared.uWindStrength;
+                shader.uniforms.uWindDir = shared.uWindDir;
+                shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+                shader.uniforms.uTreeHeight = { value: treeHeight };
+                shader.uniforms.uTreeMinY = { value: treeMinY };
+                shader.uniforms.uSunDir = shared.uSunDir;
+                shader.uniforms.uSunColor = shared.uSunColor;
+                shader.uniforms.uHorizonColor = shared.uHorizonColor;
+                shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
+                shader.uniforms.uSubsurfaceIntensity = shared.uSubsurfaceIntensity;
+                shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+                shader.uniforms.uMistDensity = shared.uMistDensity;
+                shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
+                shader.uniforms.uHasLeafOptics = { value: leafOpticsTex ? 1.0 : 0.0 };
+                shader.uniforms.uLeafOpticsMap = { value: leafOpticsTex };
+                shader.vertexShader = shader.vertexShader
+                  .replace(
+                    '#include <common>',
+                    `#include <common>
+                    uniform float uTime;
+                    uniform float uWindStrength;
+                    uniform vec2 uWindDir;
+                    uniform float uTreeHeight;
+                    uniform float uTreeMinY;
+                    varying vec3 vLookdevWorldPos;
+                    varying float vLeafHeightNorm;
+                    varying vec2 vLeafOpticsUv;
+                    ${LOOKDEV_COMMON_GLSL}`,
+                  )
+                  .replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float hNorm = clamp((position.y - uTreeMinY) / max(uTreeHeight, 0.5), 0.0, 1.0);
+                    vLeafHeightNorm = hNorm;
+                    vLeafOpticsUv = uv;
+                    #ifdef USE_INSTANCING
+                    vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+                    #else
+                    vec3 instOrigin = vec3(0.0);
+                    #endif
+                    vec2 leafGust = midoriSampleWindGust(instOrigin.xz + position.xz * 0.25, uTime, uWindDir, 1.15);
+                    float sway = (0.04 + 0.14 * leafGust.x) * hNorm * hNorm * uWindStrength;
+                    float flutter = sin(uTime * 4.2 + instOrigin.x * 1.9 + position.x * 3.1 + position.z * 2.7) * 0.025 * hNorm * uWindStrength;
+                    transformed.x += uWindDir.x * sway + flutter;
+                    transformed.z += uWindDir.y * sway + flutter * 0.7;`,
+                  )
+                  .replace(
+                    '#include <worldpos_vertex>',
+                    `#include <worldpos_vertex>
+                    #ifdef USE_INSTANCING
+                    vLookdevWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+                    #else
+                    vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                    #endif`,
+                  );
+                shader.fragmentShader = shader.fragmentShader
+                  .replace(
+                    '#include <common>',
+                    `#include <common>
+                    uniform float uTime;
+                    uniform vec2 uWindDir;
+                    uniform float uCloudShadowStrength;
+                    uniform vec3 uSunDir;
+                    uniform vec3 uSunColor;
+                    uniform vec3 uHorizonColor;
+                    uniform vec3 uSubsurfaceColor;
+                    uniform float uSubsurfaceIntensity;
+                    uniform vec3 uSkyShadowTint;
+                    uniform float uMistDensity;
+                    uniform float uMistHeightFalloff;
+                    uniform float uHasLeafOptics;
+                    uniform sampler2D uLeafOpticsMap;
+                    varying vec3 vLookdevWorldPos;
+                    varying float vLeafHeightNorm;
+                    varying vec2 vLeafOpticsUv;
+                    ${LOOKDEV_COMMON_GLSL}`,
+                  )
+                  .replace(
+                    '#include <opaque_fragment>',
+                    `float leafCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                    float sssThick = 0.72;
+                    if (uHasLeafOptics > 0.5) {
+                      vec3 opt = texture2D(uLeafOpticsMap, vLeafOpticsUv).rgb;
+                      sssThick = mix(0.35, 1.15, opt.g);
+                    }
+                    vec3 sssViewDir = normalize(vViewPosition);
+                    vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+                    vec3 transDir = normalize(sunViewDir + normal * 0.35);
+                    float backLit = pow(clamp(dot(sssViewDir, -transDir), 0.0, 1.0), 2.6);
+                    vec3 skyCool = diffuseColor.rgb * uSkyShadowTint * (1.0 - vLeafHeightNorm * 0.55) * 0.24;
+                    vec3 sssGlow = diffuseColor.rgb * uSubsurfaceColor * (0.10 + 0.85 * backLit)
+                      * sssThick * leafCloud * uSubsurfaceIntensity * 0.78;
+                    outgoingLight = outgoingLight * leafCloud + skyCool + sssGlow;
+                    outgoingLight = midoriAerialMist(
+                      outgoingLight, vLookdevWorldPos, cameraPosition,
+                      uSunDir, uHorizonColor, uSunColor, uMistDensity, uMistHeightFalloff
+                    );
+                    #include <opaque_fragment>`,
+                  );
+              };
+            }
+
+            const instMesh = new THREE.InstancedMesh(geo, mat, group.items.length);
+            instMesh.castShadow = true;
+            instMesh.receiveShadow = true;
+            for (let i = 0; i < group.items.length; i++) {
+              const inst = group.items[i];
+              dummy.position.set(inst.position[0], inst.position[1], inst.position[2]);
+              dummy.rotation.set(0, inst.yaw, 0);
+              dummy.scale.setScalar(inst.scale);
+              dummy.updateMatrix();
+              instMesh.setMatrixAt(i, dummy.matrix);
+            }
+            instMesh.instanceMatrix.needsUpdate = true;
+            instMesh.computeBoundingBox();
+            instMesh.computeBoundingSphere();
+            ctx.contentGroup.add(instMesh);
+            renderedHeroStand = true;
+          }
+        }
+
+        // Render stand zero-alpha 3D geometric meadow / rainforest floor strata at LOD0
+        const meadowProtos = standPreview.meadow_prototypes ?? [];
+        const meadowScatter = standPreview.meadow_scatter ?? [];
+        if (meadowProtos.length > 0 && meadowScatter.length > 0) {
+          const protoByName = new Map(meadowProtos.map((p) => [p.name, p]));
+          for (const set of meadowScatter) {
+            if (!set.instances || set.instances.length === 0) continue;
+            const proto = protoByName.get(set.layer_name);
+            const mLod0 = proto?.lods[0] ?? proto?.lods.at(-1);
+            if (!mLod0 || mLod0.vertices.positions.length < 9) continue;
+
+            const pPos = Float32Array.from(mLod0.vertices.positions);
+            const pNrm = Float32Array.from(mLod0.vertices.normals);
+            const pIdx = Uint32Array.from(mLod0.indices);
+            const pvCount = pPos.length / 3;
+            const foliageData = new Float32Array(pvCount * 4);
+            if (mLod0.vertices.colors.length === pvCount * 4) {
+              foliageData.set(mLod0.vertices.colors);
+            } else {
+              for (let i = 0; i < pvCount; i++) {
+                foliageData[i * 4] = 0.5;
+                foliageData[i * 4 + 1] = 0.5;
+                foliageData[i * 4 + 2] = Math.min(1, Math.max(0, pPos[i * 3 + 1] * 2));
+                foliageData[i * 4 + 3] = 1 - foliageData[i * 4 + 2];
+              }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(pNrm, 3));
+            geo.setAttribute('aFoliageData', new THREE.BufferAttribute(foliageData, 4));
+            geo.setIndex(new THREE.BufferAttribute(pIdx, 1));
+
+            const kind = set.kind || proto?.kind || 'grass';
+            const lname = set.layer_name.toLowerCase();
+            const isMoss = kind === 'moss' || lname.includes('moss') || lname.includes('hummock');
+            const isFlower = kind === 'flower' || lname.includes('daisy') || lname.includes('bloom') || lname.includes('crimson');
+            const isPampas = lname.includes('pampas') || lname.includes('susuki');
+            const baseHex = proto?.color_base ?? '#254016';
+            const tipHex = proto?.color_tip ?? '#98b448';
+
+            const mat = new THREE.MeshStandardMaterial({
+              color: '#ffffff',
+              alphaTest: 0.0,
+              side: THREE.DoubleSide,
+              roughness: isMoss ? 0.86 : isPampas ? 0.62 : 0.58,
+              metalness: 0.0,
+            });
+
+            mat.onBeforeCompile = (shader) => {
+              shader.uniforms.uTime = shared.uTime;
+              shader.uniforms.uWindStrength = shared.uWindStrength;
+              shader.uniforms.uWindDir = shared.uWindDir;
+              shader.uniforms.uCloudShadowStrength = shared.uCloudShadowStrength;
+              shader.uniforms.uBaseColor = { value: new THREE.Color(baseHex) };
+              shader.uniforms.uTipColor = { value: new THREE.Color(tipHex) };
+              shader.uniforms.uStemColor = { value: new THREE.Color('#3f6b28') };
+              shader.uniforms.uIsFlower = { value: isFlower ? 1.0 : 0.0 };
+              shader.uniforms.uIsMoss = { value: isMoss ? 1.0 : 0.0 };
+              shader.uniforms.uSunDir = shared.uSunDir;
+              shader.uniforms.uSunColor = shared.uSunColor;
+              shader.uniforms.uHorizonColor = shared.uHorizonColor;
+              shader.uniforms.uSubsurfaceColor = shared.uSubsurfaceColor;
+              shader.uniforms.uSubsurfaceIntensity = shared.uSubsurfaceIntensity;
+              shader.uniforms.uSkyShadowTint = shared.uSkyShadowTint;
+              shader.uniforms.uMistDensity = shared.uMistDensity;
+              shader.uniforms.uMistHeightFalloff = shared.uMistHeightFalloff;
+
+              shader.vertexShader = shader.vertexShader
+                .replace(
+                  '#include <common>',
+                  `#include <common>
+                  attribute vec4 aFoliageData;
+                  varying vec4 vFoliageData;
+                  varying float vGustSheen;
+                  varying vec3 vLookdevWorldPos;
+                  uniform float uTime;
+                  uniform float uWindStrength;
+                  uniform vec2 uWindDir;
+                  uniform float uIsMoss;
+                  ${LOOKDEV_COMMON_GLSL}`,
+                )
+                .replace(
+                  '#include <begin_vertex>',
+                  `#include <begin_vertex>
+                  vFoliageData = aFoliageData;
+                  float flex = (1.0 - uIsMoss * 0.85) * pow(clamp(1.0 - aFoliageData.w, 0.0, 1.0), 1.35);
+                  #ifdef USE_INSTANCING
+                  vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+                  vec2 localWind = normalize(vec2(
+                    dot(vec2(instanceMatrix[0][0], instanceMatrix[0][2]), uWindDir),
+                    dot(vec2(instanceMatrix[2][0], instanceMatrix[2][2]), uWindDir)
+                  ) + vec2(0.0001, 0.0));
+                  #else
+                  vec3 instOrigin = vec3(0.0);
+                  vec2 localWind = uWindDir;
+                  #endif
+                  vec2 gustInfo = midoriSampleWindGust(instOrigin.xz, uTime, uWindDir, 1.35);
+                  float flutter = sin(uTime * 4.4 + instOrigin.x * 3.5 + instOrigin.z * 3.9 + aFoliageData.y * 6.283) * 0.14;
+                  float bend = (0.06 + 0.30 * gustInfo.x + flutter * 0.22) * flex * uWindStrength;
+                  transformed.x += localWind.x * bend;
+                  transformed.z += localWind.y * bend;
+                  transformed.y -= abs(bend) * 0.18 * flex;
+                  vGustSheen = gustInfo.y * flex * uWindStrength;`,
+                )
+                .replace(
+                  '#include <worldpos_vertex>',
+                  `#include <worldpos_vertex>
+                  #ifdef USE_INSTANCING
+                  vLookdevWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+                  #else
+                  vLookdevWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                  #endif`,
+                );
+              shader.fragmentShader = shader.fragmentShader
+                .replace(
+                  '#include <common>',
+                  `#include <common>
+                  varying vec4 vFoliageData;
+                  varying float vGustSheen;
+                  varying vec3 vLookdevWorldPos;
+                  uniform float uTime;
+                  uniform vec2 uWindDir;
+                  uniform float uCloudShadowStrength;
+                  uniform vec3 uBaseColor;
+                  uniform vec3 uTipColor;
+                  uniform vec3 uStemColor;
+                  uniform float uIsFlower;
+                  uniform float uIsMoss;
+                  uniform vec3 uSunDir;
+                  uniform vec3 uSunColor;
+                  uniform vec3 uHorizonColor;
+                  uniform vec3 uSubsurfaceColor;
+                  uniform float uSubsurfaceIntensity;
+                  uniform vec3 uSkyShadowTint;
+                  uniform float uMistDensity;
+                  uniform float uMistHeightFalloff;
+                  ${LOOKDEV_COMMON_GLSL}`,
+                )
+                .replace(
+                  '#include <color_fragment>',
+                  `#include <color_fragment>
+                  float hGrad = clamp(vFoliageData.b, 0.0, 1.0);
+                  vec3 gradCol;
+                  if (uIsFlower > 0.5) {
+                    gradCol = hGrad < 0.55
+                      ? mix(uBaseColor, uStemColor, hGrad / 0.55)
+                      : mix(uStemColor, uTipColor, smoothstep(0.55, 0.72, hGrad));
+                  } else if (uIsMoss > 0.5) {
+                    gradCol = hGrad > 0.90
+                      ? mix(uTipColor, vec3(0.92, 0.96, 0.86), smoothstep(0.90, 0.96, hGrad))
+                      : mix(uBaseColor, uTipColor, smoothstep(0.05, 0.80, hGrad));
+                  } else {
+                    gradCol = mix(uBaseColor, uTipColor, smoothstep(0.02, 0.92, hGrad));
+                  }
+                  diffuseColor.rgb *= gradCol;`,
+                )
+                .replace(
+                  '#include <opaque_fragment>',
+                  `float mCloud = midoriCloudShadow(vLookdevWorldPos.xz, uTime, uWindDir, uCloudShadowStrength);
+                  vec3 sssViewDir = normalize(vViewPosition);
+                  vec3 sunViewDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+                  float backLit = pow(clamp(dot(sssViewDir, -sunViewDir), 0.0, 1.0), 2.8);
+                  vec3 sssGlow = diffuseColor.rgb * uSubsurfaceColor * (0.08 + 0.72 * backLit) * vFoliageData.b * mCloud * uSubsurfaceIntensity * 0.65;
+                  outgoingLight = outgoingLight * mCloud + sssGlow + uSunColor * (vGustSheen * 0.08 * mCloud);
+                  outgoingLight = midoriAerialMist(
+                    outgoingLight, vLookdevWorldPos, cameraPosition,
+                    uSunDir, uHorizonColor, uSunColor, uMistDensity, uMistHeightFalloff
+                  );
+                  #include <opaque_fragment>`,
+                );
+            };
+
+            const mInst = new THREE.InstancedMesh(geo, mat, set.instances.length);
+            mInst.castShadow = false;
+            mInst.receiveShadow = true;
+            for (let i = 0; i < set.instances.length; i++) {
+              const inst = set.instances[i];
+              dummy.position.set(inst.position[0], inst.position[1], inst.position[2]);
+              dummy.rotation.set(0, inst.yaw, 0);
+              dummy.scale.set(inst.width, inst.height, inst.width);
+              dummy.updateMatrix();
+              mInst.setMatrixAt(i, dummy.matrix);
+            }
+            mInst.instanceMatrix.needsUpdate = true;
+            mInst.computeBoundingBox();
+            mInst.computeBoundingSphere();
+            ctx.contentGroup.add(mInst);
+          }
+        }
+      }
+
+      if (!renderedHeroStand && activeMesh.indices.length > 0) {
         const standObj = buildOpaqueMesh(activeMesh, 0.84, true, true);
         ctx.contentGroup.add(standObj);
       }
@@ -1808,13 +2368,17 @@ export function FoliageViewport({
 
       // Distant horizon skirt matching biome soil
       const b = standPreview.biome.toLowerCase();
-      const vistaCol = b.includes('heath')
-        ? '#c8be9f'
-        : b.includes('banksia') || b.includes('tuart')
-          ? '#a8a08d'
-          : b.includes('jarrah') || b.includes('pine')
-            ? '#664a34'
-            : '#3d392e';
+      const vistaCol = b.includes('tsushima') || b.includes('meadow')
+        ? '#2c3a18'
+        : b.includes('pnw') || b.includes('rainforest')
+          ? '#1e2816'
+          : b.includes('heath')
+            ? '#c8be9f'
+            : b.includes('banksia') || b.includes('tuart')
+              ? '#a8a08d'
+              : b.includes('jarrah') || b.includes('pine')
+                ? '#664a34'
+                : '#3d392e';
       const vistaGeo = new THREE.PlaneGeometry(1800, 1800);
       vistaGeo.rotateX(-Math.PI / 2);
       const vistaMat = new THREE.MeshStandardMaterial({
