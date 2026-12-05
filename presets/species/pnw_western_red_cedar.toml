@@ -13,98 +13,99 @@ family = "weber_penn"
 notes = "Pendulous J-curved scaffold limbs with upturned tips and flattened cedar-frond cascades."
 
 [growth]
-root_buttress_count = 8
-root_buttress_flare = 1.65
-root_buttress_height = 2.4
-branch_collar_swell = 1.46
+root_buttress_count = 9
+root_buttress_flare = 1.82
+root_buttress_height = 2.85
+branch_collar_swell = 1.48
 
 [trunk]
-height = 22.0
+height = 23.0
 height_variance = 0.07
-radius = 0.86
-taper = 0.76
+radius = 0.88
+taper = 0.82
 taper_profile = "exponential"
-curve = 12.0
-curve_variance = 3.0
-curve_back = 8.0
-segments = 20
-buttress = 1.35
+curve = 4.0
+curve_variance = 1.8
+curve_back = 3.0
+segments = 22
+buttress = 1.48
 
 [crown]
 shape = "conical"
-offset = 0.16
+offset = 0.08
 density = 1.0
-width_ratio = 1.05
+width_ratio = 1.18
 
 [branches.level1]
-count = 24
-length = 4.8
-length_variance = 0.22
-radius_ratio = 0.42
-taper = 0.74
-angle = 74.0
-angle_variance = 9.0
+count = 32
+length = 6.2
+length_variance = 0.24
+radius_ratio = 0.36
+taper = 0.76
+angle = 82.0
+angle_variance = 8.0
 rotation = 137.5
-gravity = -0.14
-curve = 14.0
-curve_variance = 4.0
-curve_back = 24.0
-segments = 6
-tip_upturn = 26.0
+gravity = -0.22
+curve = 18.0
+curve_variance = 4.5
+curve_back = 30.0
+segments = 5
+tip_upturn = 34.0
+whorl_spacing_variance = 0.22
 
 [branches.level2]
 count = 6
-length = 2.35
+length = 2.25
 length_variance = 0.22
-radius_ratio = 0.48
+radius_ratio = 0.46
 taper = 0.72
-angle = 56.0
+angle = 58.0
 angle_variance = 10.0
 rotation = 137.5
-gravity = -0.10
-curve = 6.0
+gravity = -0.24
+curve = 8.0
 curve_variance = 3.5
-curve_back = 8.0
-segments = 4
-tip_upturn = 15.0
+curve_back = 12.0
+segments = 3
+tip_upturn = 18.0
 
 [branches.level3]
 count = 2
-length = 1.10
+length = 1.05
 length_variance = 0.24
 radius_ratio = 0.50
 taper = 0.70
 angle = 50.0
 angle_variance = 12.0
 rotation = 137.5
-gravity = -0.18
-curve = 4.0
+gravity = -0.26
+curve = 5.0
 curve_variance = 3.0
 segments = 2
-tip_upturn = 12.0
+tip_upturn = 14.0
 
 [leaves]
-count = 3800
+count = 3200
 min_level = 1
-size = 1.05
+size = 1.04
 size_variance = 0.22
 distribution = "both"
 geometry = "domed_bough"
 shape = "cedar_frond"
-up_influence = 0.48
+up_influence = 0.36
 
 [canopy]
 normals = "canopy"
 normal_blend = 0.70
-up_bias = 0.50
-clump_weight = 0.78
+up_bias = 0.48
+clump_weight = 0.82
 clump_level = 1
-crown_fill = 720
-shell = 0.22
+crown_fill = 45
+shell = 0.14
 single_sided = false
 vertex_color = "tint_ao"
-tint_variation = 0.20
-hue_variation = 0.14
+tint_variation = 0.22
+hue_variation = 0.15
 ao_strength = 0.38
 sky_visibility = true
 sky_visibility_strength = 0.65
@@ -112,20 +113,20 @@ roughness = 0.70
 
 [textures]
 bark_prompt = "Ancient western red cedar, warm cinnamon fibrous bark with deep flutes and emerald moss"
-leaf_prompt = "Thuja plicata flattened scale-leaf cedar fronds, deep emerald with golden-green sunlit tips"
+leaf_prompt = "Thuja plicata lacy bipinnate scale-leaf cedar fronds, deep emerald with golden-green sunlit tips"
 resolution = 1024
 bark_style = "stringy"
 leaf_shape = "cedar_frond"
 leaf_card = "cluster"
-bark_color = [0.28, 0.16, 0.10]
-leaf_color = [0.13, 0.31, 0.13]
+bark_color = [0.38, 0.21, 0.13]
+leaf_color = [0.12, 0.30, 0.12]
 leaf_underside_color = [0.19, 0.38, 0.17]
 bough_baker = true
 bough_resolution = 1024
-bough_leaf_count = 36
+bough_leaf_count = 40
 bough_seed = 43002
 bark_coating = true
-leaf_transmission = 0.42
+leaf_transmission = 0.44
 
 [materials]
 bark = "pnw_western_red_cedar_bark"

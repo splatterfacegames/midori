@@ -226,10 +226,10 @@ pub fn place_leaves(tree: &Tree, species: &Species, rng: &mut Rng) -> Vec<Leaf> 
             // Calculate leaf orientation
             let rotation = calculate_leaf_rotation(direction, params.up_influence, rng);
 
-            // Scale with variance + conical spire taper near apex
+            // Scale with variance + crisp conical spire taper near apex
             let crown_scale = if species.crown.shape == crate::species::CrownShape::Conical {
                 let h = ((position.y - tree_min_y) / tree_span_y).clamp(0.0, 1.0);
-                1.10 - 0.50 * h.powf(1.35)
+                1.12 - 0.78 * h.powf(1.25)
             } else {
                 1.0
             };
@@ -2054,19 +2054,27 @@ pub(crate) fn leaf_sdf(p: Vec2, shape: LeafShape) -> f32 {
             smooth_max_2d(d_side, d_end)
         }
         LeafShape::BigleafMaple => {
-            // Acer macrophyllum: broad five-lobed palmate blade with deep
-            // rounded sinuses and a broad central lobe.
-            let shifted = Vec2::new(p.x, py + 0.20);
+            // Acer macrophyllum: dramatic deeply-cut five-lobed palmate leaf with sharp
+            // acuminate tips, secondary lateral sub-lobes, and deep rounded U/V sinuses.
+            let shifted = Vec2::new(p.x, py + 0.18);
             let r = shifted.length();
             let angle = shifted.x.abs().atan2(shifted.y);
-            let apical = 0.98 * (-((angle - 0.0) / 0.34).powi(2)).exp();
-            let lateral = 0.84 * (-((angle - 0.78) / 0.31).powi(2)).exp();
-            let basal = 0.62 * (-((angle - 1.58) / 0.29).powi(2)).exp();
-            let lobe_env = apical.max(lateral).max(basal);
-            let sinus = 0.10 * (-((angle - 0.40) / 0.13).powi(2)).exp()
-                + 0.09 * (-((angle - 1.18) / 0.14).powi(2)).exp();
-            let teeth = 0.018 * (angle * 24.0).sin().abs() * lobe_env;
-            let target_r = (0.12 + 0.62 * lobe_env - sinus + teeth).max(0.06);
+            // Sharp acuminate lobe peaks (exponent 1.35 -> crisp pointed tips instead of blunt fingers!).
+            let apical = 1.00 * (-((angle - 0.0).abs() / 0.23).powf(1.35)).exp();
+            let apical_sub = 0.72 * (-((angle - 0.21).abs() / 0.085).powf(1.30)).exp();
+            let lateral = 0.88 * (-((angle - 0.82).abs() / 0.22).powf(1.35)).exp();
+            let lateral_sub_hi = 0.62 * (-((angle - 0.62).abs() / 0.080).powf(1.30)).exp();
+            let lateral_sub_lo = 0.60 * (-((angle - 1.03).abs() / 0.080).powf(1.30)).exp();
+            let basal = 0.64 * (-((angle - 1.62).abs() / 0.20).powf(1.35)).exp();
+            let lobe_env = apical
+                .max(apical_sub)
+                .max(lateral)
+                .max(lateral_sub_hi)
+                .max(lateral_sub_lo)
+                .max(basal);
+            let sinus = 0.18 * (-((angle - 0.44) / 0.11).powi(2)).exp()
+                + 0.16 * (-((angle - 1.24) / 0.11).powi(2)).exp();
+            let target_r = (0.10 + 0.66 * lobe_env - sinus).max(0.05);
             r - target_r
         }
     }

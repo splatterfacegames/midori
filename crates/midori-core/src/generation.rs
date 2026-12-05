@@ -1015,8 +1015,8 @@ impl<'a> TreeGenerator<'a> {
                 (1.0 - centered * centered).max(0.20).sqrt()
             }
             CrownShape::Conical => {
-                // Classic conifer spire: widest at base, tapering crisply to leader apex
-                0.15 + 0.85 * (1.0 - h).powf(1.24)
+                // Classic conifer spire: widest at base, tapering crisply to a pointed leader apex
+                0.06 + 0.94 * (1.0 - h).powf(1.38)
             }
             CrownShape::Hemispherical => {
                 // Umbrella / dome profile: widest at base of crown, rounded top
@@ -1033,7 +1033,12 @@ impl<'a> TreeGenerator<'a> {
         };
 
         // Apply minimum, density, and width ratio
-        shape_mod.max(0.15) * crown.density * crown.width_ratio
+        let min_mod = if crown.shape == CrownShape::Conical {
+            0.06
+        } else {
+            0.15
+        };
+        shape_mod.max(min_mod) * crown.density * crown.width_ratio
     }
 
     /// Get the next stem ID and increment the counter

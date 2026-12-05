@@ -13,117 +13,117 @@ family = "weber_penn"
 notes = "Whorled horizontal scaffold boughs with broken tier spacing and a clear lower bole."
 
 [growth]
-root_buttress_count = 6
-root_buttress_flare = 1.42
-root_buttress_height = 1.35
-branch_collar_swell = 1.32
+root_buttress_count = 7
+root_buttress_flare = 1.52
+root_buttress_height = 1.85
+branch_collar_swell = 1.38
 
 [trunk]
 height = 26.0
 height_variance = 0.06
-radius = 0.76
-taper = 0.73
+radius = 0.78
+taper = 0.80
 taper_profile = "exponential"
-curve = 8.0
-curve_variance = 2.0
-curve_back = 4.0
-segments = 20
-buttress = 1.25
+curve = 4.5
+curve_variance = 1.8
+curve_back = 3.0
+segments = 22
+buttress = 1.32
 
 [crown]
-shape = "columnar"
-offset = 0.45
+shape = "conical"
+offset = 0.25
 density = 1.0
-width_ratio = 1.10
+width_ratio = 1.04
 
 [branches.level1]
-count = 30
-length = 4.9
-length_variance = 0.26
-radius_ratio = 0.40
-taper = 0.72
-angle = 79.0
-angle_variance = 7.0
+count = 40
+length = 6.0
+length_variance = 0.28
+radius_ratio = 0.34
+taper = 0.76
+angle = 84.0
+angle_variance = 8.0
 rotation = 72.0
-gravity = -0.035
-curve = 4.0
-curve_variance = 3.0
-segments = 3
-tip_upturn = 3.0
-whorl_spacing_variance = 0.16
+gravity = -0.09
+curve = 8.0
+curve_variance = 3.5
+segments = 4
+tip_upturn = 10.0
+whorl_spacing_variance = 0.28
 
 [branches.level2]
-count = 7
-length = 1.75
-length_variance = 0.24
-radius_ratio = 0.48
-taper = 0.70
-angle = 54.0
-angle_variance = 10.0
-rotation = 90.0
-gravity = -0.025
-curve = 3.0
+count = 6
+length = 1.85
+length_variance = 0.26
+radius_ratio = 0.46
+taper = 0.72
+angle = 56.0
+angle_variance = 11.0
+rotation = 110.0
+gravity = -0.06
+curve = 4.0
 curve_variance = 2.5
 segments = 2
-tip_upturn = 2.0
+tip_upturn = 5.0
 
 [branches.level3]
 count = 2
-length = 0.80
+length = 0.82
 length_variance = 0.22
 radius_ratio = 0.50
 taper = 0.68
 angle = 52.0
 angle_variance = 12.0
 rotation = 120.0
-gravity = -0.02
+gravity = -0.04
 curve = 2.0
 curve_variance = 2.0
 segments = 2
 
 [leaves]
-count = 3600
+count = 3200
 min_level = 1
-size = 1.12
+size = 1.08
 size_variance = 0.24
 distribution = "both"
 geometry = "domed_bough"
 shape = "needle"
-up_influence = 0.56
+up_influence = 0.68
 
 [canopy]
 normals = "canopy"
-normal_blend = 0.70
-up_bias = 0.52
-clump_weight = 0.72
+normal_blend = 0.72
+up_bias = 0.56
+clump_weight = 0.78
 clump_level = 1
-crown_fill = 620
-shell = 0.20
+crown_fill = 40
+shell = 0.14
 single_sided = false
 vertex_color = "tint_ao"
-tint_variation = 0.18
-hue_variation = 0.12
+tint_variation = 0.20
+hue_variation = 0.14
 ao_strength = 0.38
 sky_visibility = true
 sky_visibility_strength = 0.65
 roughness = 0.74
 
 [textures]
-bark_prompt = "Ancient Douglas fir, deeply furrowed weathered grey-umber bark with emerald moss in the crevices"
-leaf_prompt = "Pseudotsuga menziesii bottle-brush needle spray, dark Cascadia evergreen with fresh spring-green tips"
+bark_prompt = "Ancient Douglas fir, deeply furrowed weathered reddish-umber bark with emerald moss in the crevices"
+leaf_prompt = "Pseudotsuga menziesii lush bottle-brush needle spray, deep Cascadia evergreen with fresh spring-green tips"
 resolution = 1024
 bark_style = "furrowed"
 leaf_shape = "needle"
 leaf_card = "cluster"
-bark_color = [0.17, 0.15, 0.13]
-leaf_color = [0.12, 0.28, 0.13]
+bark_color = [0.30, 0.21, 0.16]
+leaf_color = [0.10, 0.26, 0.12]
 leaf_underside_color = [0.16, 0.34, 0.16]
 bough_baker = true
 bough_resolution = 1024
-bough_leaf_count = 40
+bough_leaf_count = 44
 bough_seed = 43001
 bark_coating = true
-leaf_transmission = 0.35
+leaf_transmission = 0.38
 
 [materials]
 bark = "pnw_douglas_fir_bark"

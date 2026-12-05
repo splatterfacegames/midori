@@ -22,59 +22,59 @@ wind_vector = [0.72, 0.10, 0.38]
 wind_strength = 0.24
 gravitropism = 0.12
 pipe_model_exponent = 2.2
-gnarl_frequency = 1.55
-gnarl_amplitude = 0.28
-twig_density = 0.80
-root_buttress_count = 7
-root_buttress_flare = 1.55
-root_buttress_height = 1.40
-branch_collar_swell = 1.50
+gnarl_frequency = 1.65
+gnarl_amplitude = 0.34
+twig_density = 0.84
+root_buttress_count = 8
+root_buttress_flare = 1.68
+root_buttress_height = 1.65
+branch_collar_swell = 1.54
 crown_windows = [
-    { center = [1.65, 9.20, 0.45], radius = 0.95 },
-    { center = [-1.55, 10.40, -0.35], radius = 0.85 },
-    { center = [0.35, 12.10, 0.10], radius = 0.72 },
+    { center = [1.85, 8.80, 0.55], radius = 1.25 },
+    { center = [-1.75, 10.20, -0.45], radius = 1.15 },
+    { center = [0.35, 12.20, 0.15], radius = 0.95 },
 ]
 
 [trunk]
-height = 14.5
+height = 15.5
 height_variance = 0.08
-radius = 0.68
-taper = 0.72
+radius = 0.72
+taper = 0.74
 taper_profile = "exponential"
-curve = 28.0
+curve = 26.0
 curve_variance = 10.0
-curve_back = 24.0
+curve_back = 22.0
 segments = 18
-buttress = 1.35
+buttress = 1.42
 
 [crown]
 shape = "hemispherical"
-offset = 0.24
+offset = 0.26
 density = 1.0
-width_ratio = 1.80
+width_ratio = 1.95
 
 [leaves]
 count = 3600
 min_level = 2
-size = 0.96
-size_variance = 0.22
+size = 0.98
+size_variance = 0.24
 distribution = "both"
 geometry = "domed_bough"
 shape = "bigleaf_maple"
-up_influence = 0.36
+up_influence = 0.40
 
 [canopy]
 normals = "canopy"
 normal_blend = 0.70
-up_bias = 0.50
-clump_weight = 0.82
+up_bias = 0.52
+clump_weight = 0.85
 clump_level = 1
-crown_fill = 860
-shell = 0.24
+crown_fill = 150
+shell = 0.18
 single_sided = false
 vertex_color = "tint_ao"
-tint_variation = 0.22
-hue_variation = 0.18
+tint_variation = 0.24
+hue_variation = 0.20
 ao_strength = 0.38
 sky_visibility = true
 sky_visibility_strength = 0.65
@@ -87,15 +87,15 @@ resolution = 1024
 bark_style = "furrowed"
 leaf_shape = "bigleaf_maple"
 leaf_card = "cluster"
-bark_color = [0.18, 0.17, 0.13]
-leaf_color = [0.24, 0.44, 0.12]
+bark_color = [0.28, 0.26, 0.21]
+leaf_color = [0.22, 0.42, 0.11]
 leaf_underside_color = [0.38, 0.56, 0.16]
 bough_baker = true
 bough_resolution = 1024
 bough_leaf_count = 36
 bough_seed = 43003
 bark_coating = true
-leaf_transmission = 0.62
+leaf_transmission = 0.64
 
 [materials]
 bark = "pnw_bigleaf_maple_bark"
@@ -136,7 +136,7 @@ target_triangles = 2600
 max_triangles = 4000
 branch_levels = 1
 leaf_geometry = "billboard"
-leaf_reduction = 0.10
+leaf_reduction = 0.14
 ring_resolution = [8, 5, 3, 2]
 screen_height = 0.05
 crown_impostor = false

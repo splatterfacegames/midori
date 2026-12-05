@@ -475,6 +475,49 @@ impl TextureSet {
         let bark_coating = params
             .bark_coating
             .then(|| bark_coating_mask(&height, res, seed, lush_rainforest_moss));
+        if lush_rainforest_moss && let Some(ref coating) = bark_coating {
+            // Composite tactile Hoh Rainforest bryophyte moss & crusty Cascadia lichen into bark_albedo
+            // so standard glTF/Godot/Tarragon PBR pipelines show lush mossy Pacific Northwest trunks!
+            let is_maple =
+                species.species.tags.iter().any(|t| {
+                    t.eq_ignore_ascii_case("maple") || t.eq_ignore_ascii_case("broadleaf")
+                });
+            let moss_strength = if is_maple { 0.82 } else { 0.56 };
+            let inv_res = 1.0 / res as f32;
+            for y in 0..res {
+                let v = (y as f32 + 0.5) * inv_res;
+                for x in 0..res {
+                    let u = (x as f32 + 0.5) * inv_res;
+                    let i = (y * res + x) as usize;
+                    let cpx = &coating.pixels[i * 4..i * 4 + 4];
+                    let moss_m = (cpx[0] as f32 / 255.0) * moss_strength;
+                    let lic_m = (cpx[1] as f32 / 255.0) * 0.28;
+                    if moss_m > 0.02 || lic_m > 0.02 {
+                        let px = &mut bark_albedo.pixels[i * 4..i * 4 + 4];
+                        let mut r = px[0] as f32 / 255.0;
+                        let mut g = px[1] as f32 / 255.0;
+                        let mut b = px[2] as f32 / 255.0;
+                        let tuft = value_noise(seed ^ 0xB71E, u * 192.0, v * 192.0, 192, 192);
+                        // Lichen crusty pale sage-grey on exposed bark ridge crests
+                        let lic_blend = lic_m.clamp(0.0, 0.38);
+                        r = lerp(r, 0.44 + 0.08 * tuft, lic_blend);
+                        g = lerp(g, 0.48 + 0.08 * tuft, lic_blend);
+                        b = lerp(b, 0.41 + 0.06 * tuft, lic_blend);
+                        // Velvety Hoh rainforest emerald-to-chartreuse moss cushions in damp crevices
+                        let moss_blend = moss_m.clamp(0.0, 0.86);
+                        let mr = lerp(0.10, 0.26, tuft);
+                        let mg = lerp(0.24, 0.44, tuft);
+                        let mb = lerp(0.06, 0.11, tuft);
+                        r = lerp(r, mr, moss_blend);
+                        g = lerp(g, mg, moss_blend);
+                        b = lerp(b, mb, moss_blend);
+                        px[0] = (r.clamp(0.0, 1.0) * 255.0) as u8;
+                        px[1] = (g.clamp(0.0, 1.0) * 255.0) as u8;
+                        px[2] = (b.clamp(0.0, 1.0) * 255.0) as u8;
+                    }
+                }
+            }
+        }
 
         Self {
             bark_albedo,

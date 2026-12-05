@@ -68,20 +68,30 @@ pub(crate) fn height_at(style: BarkStyle, u: f32, v: f32, seed: u64) -> f32 {
     let v = v.rem_euclid(1.0);
     match style {
         BarkStyle::Stringy => {
-            // Jarrah / WA Peppermint: deep long fibrous strands that part in interlacing
-            // vertical canyons with shredded outer wood-fibre contrast.
-            let warp = (fbm(seed ^ 0x51, u * 5.0, v * 2.0, 5, 2, 3) - 0.5) * 0.065;
-            let (f1, f2, cell) = voronoi_f1_f2(seed ^ 0x52, (u + warp) * 32.0, v * 2.0, 32, 2);
-            let furrow = smooth(((f2 - f1) / 0.19).clamp(0.0, 1.0));
-            let strand = fbm(seed ^ 0x53, (u + warp) * 112.0, v * 2.0, 112, 2, 3);
-            let strand_ridge = (1.0 - (2.0 * strand - 1.0).abs()).powf(1.45);
-            let fibre = fbm(seed ^ 0x54, (u + warp * 0.5) * 256.0, v * 8.0, 256, 8, 3);
-            let fibre_ridge = (1.0 - (2.0 * fibre - 1.0).abs()).powf(1.2);
-            let fray = value_noise(seed ^ 0x55, u * 320.0, v * 64.0, 320, 64);
-            let slab = 0.68 + 0.32 * cell;
-            let h =
-                (0.20 + 0.80 * furrow) * slab * (0.36 + 0.38 * strand_ridge + 0.26 * fibre_ridge)
-                    + (fray - 0.5) * 0.085;
+            // Western Red Cedar / Jarrah / WA Peppermint: continuous long vertical shredding
+            // fibrous bark ribbons (zero horizontal Voronoi cell cross-cracks!).
+            let warp_u = (fbm(seed ^ 0x51, u * 5.0, v * 2.0, 5, 2, 3) - 0.5) * 0.042;
+            let uw = u + warp_u;
+            // Interlacing vertical ribbon ridges at 3 harmonic scales
+            let canyon_n = fbm(seed ^ 0x52, uw * 28.0, v * 1.0, 28, 1, 3);
+            let canyon = (1.0 - (2.0 * canyon_n - 1.0).abs()).powf(1.65);
+            let ribbon_n = fbm(seed ^ 0x56, (uw - warp_u * 0.4) * 64.0, v * 2.0, 64, 2, 3);
+            let ribbon = (1.0 - (2.0 * ribbon_n - 1.0).abs()).powf(1.35);
+            let strand_n = fbm(seed ^ 0x53, uw * 144.0, v * 4.0, 144, 4, 3);
+            let strand = (1.0 - (2.0 * strand_n - 1.0).abs()).powf(1.20);
+            let fibre_n = fbm(
+                seed ^ 0x54,
+                (u + warp_u * 0.3) * 256.0,
+                v * 12.0,
+                256,
+                12,
+                3,
+            );
+            let fray = value_noise(seed ^ 0x55, u * 320.0, v * 48.0, 320, 48);
+            let groove = smooth(((canyon - 0.14) / 0.52).clamp(0.0, 1.0));
+            let h = (0.10 + 0.52 * groove + 0.38 * groove * ribbon)
+                * (0.48 + 0.32 * strand + 0.20 * fibre_n)
+                + (fray - 0.5) * 0.085;
             h.clamp(0.0, 1.0)
         }
         BarkStyle::Tessellated => {

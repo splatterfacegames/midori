@@ -160,7 +160,7 @@ pub fn bake_bough_atlas_with_config(species: &Species, config: &BoughBakeConfig)
         ao: 0.82,
         leaf: false,
     };
-    let twigs = build_spray_twigs(&mut rng);
+    let twigs = build_spray_twigs_for_shape(leaf_shape, &mut rng);
     for twig in &twigs {
         push_tube(&mut triangles, &twig.points, &twig.radii, 6, wood);
     }
@@ -306,42 +306,85 @@ fn push_needle_spray(
     material: BakeMaterial,
     rng: &mut Rng,
 ) {
-    let outline = vec![
-        Vec2::new(0.0, -0.5),
-        Vec2::new(0.22, -0.16),
-        Vec2::new(0.0, 0.5),
-        Vec2::new(-0.22, -0.16),
+    // Slender woody Douglas-fir shoot axis carrying dense bottle-brush evergreen needles.
+    let shoot_wood = BakeMaterial {
+        front: Vec3::new(0.28, 0.18, 0.11),
+        back: Vec3::new(0.22, 0.14, 0.08),
+        vein: Vec3::new(0.28, 0.18, 0.11),
+        tip: Vec3::new(0.36, 0.24, 0.13),
+        roughness: 0.78,
+        thickness: 0.9,
+        ao: 0.80,
+        leaf: false,
+    };
+    let axis_pts = [
+        frame.point(Vec3::ZERO),
+        frame.point(Vec3::new(0.0, length * 0.48, length * 0.012)),
+        frame.point(Vec3::new(0.0, length * 0.96, 0.0)),
     ];
-    let pairs = 11;
+    push_tube(
+        triangles,
+        &axis_pts,
+        &[0.0022, 0.0014, 0.0006],
+        5,
+        shoot_wood,
+    );
+
+    // Tapered blunt-tipped conifer needle silhouette (slender, never wide cactus triangles).
+    let outline = vec![
+        Vec2::new(0.0, -0.50),
+        Vec2::new(0.14, -0.18),
+        Vec2::new(0.12, 0.34),
+        Vec2::new(0.0, 0.50),
+        Vec2::new(-0.12, 0.34),
+        Vec2::new(-0.14, -0.18),
+    ];
+    let pairs = 22;
     for pair in 0..pairs {
-        let along = 0.04 + 0.92 * pair as f32 / (pairs - 1) as f32;
+        let along = 0.03 + 0.94 * pair as f32 / (pairs - 1) as f32;
         for side in [-1.0_f32, 1.0] {
-            let base = frame.point(Vec3::new(0.0, length * along * 0.72, 0.0));
+            let base = frame.point(Vec3::new(0.0, length * along * 0.94, 0.0));
+            // Bottle-brush spiral phyllotaxis angled gently forward along the shoot.
             let azimuth = pair as f32 * 2.399_963_2
                 + if side < 0.0 {
                     0.0
                 } else {
                     std::f32::consts::PI
                 };
-            let radial = frame.x * azimuth.cos() + frame.z * azimuth.sin();
-            let dir = (frame.y * (0.34 - along * 0.12) + radial * (0.94 - along * 0.10))
+            let radial = frame.x * (azimuth.cos() * 0.96) + frame.z * (azimuth.sin() * 0.58);
+            let dir = (frame.y * (0.58 + along * 0.18) + radial * (0.82 - along * 0.16))
                 .normalize_or_zero();
-            let needle_len = length * rng.range(0.24, 0.38) * (1.0 - along * 0.22);
-            let needle_frame = leaf_frame(base, dir, side * rng.range(-0.42, 0.42));
+            let needle_len = length * rng.range(0.18, 0.27) * (1.0 - along * 0.28);
+            let needle_frame = leaf_frame(base, dir, side * rng.range(-0.34, 0.34));
             let mut needle_material = material;
-            needle_material.front = material.front.lerp(
-                material.tip,
-                (along * 0.55 + rng.range(0.0, 0.25)).clamp(0.0, 0.75),
-            );
+            let tip_t = (along * along * 0.72 + rng.range(0.0, 0.20)).clamp(0.0, 0.85);
+            needle_material.front = material.front.lerp(material.tip, tip_t);
+            needle_material.back = material.back.lerp(material.tip, tip_t * 0.65);
             push_leaf(
                 triangles,
                 &outline,
                 needle_frame,
                 needle_len,
-                needle_len * 0.30,
+                needle_len * 0.17,
                 needle_material,
             );
         }
+    }
+    // Fresh spring-bud apical needle rosette capping the shoot tip.
+    for k in 0..5 {
+        let a = (k as f32 - 2.0) * 0.42;
+        let dir = (frame.y * 0.92 + frame.x * a.sin() * 0.45 + frame.z * a.cos() * 0.20)
+            .normalize_or_zero();
+        let mut tip_mat = material;
+        tip_mat.front = material.front.lerp(material.tip, 0.78);
+        push_leaf(
+            triangles,
+            &outline,
+            leaf_frame(frame.point(Vec3::new(0.0, length * 0.94, 0.0)), dir, 0.0),
+            length * 0.15,
+            length * 0.026,
+            tip_mat,
+        );
     }
 }
 
@@ -352,56 +395,114 @@ fn push_cedar_frond(
     material: BakeMaterial,
     rng: &mut Rng,
 ) {
+    // Authentic Thuja plicata (Western Red Cedar) flat lacy bipinnate scale-leaf spray:
+    // slender curved rachis + alternating feathery lateral branchlets clad in fine braided scales!
+    let stem_mat = BakeMaterial {
+        front: Vec3::new(0.30, 0.22, 0.11),
+        back: Vec3::new(0.24, 0.18, 0.09),
+        vein: Vec3::new(0.30, 0.22, 0.11),
+        tip: Vec3::new(0.22, 0.34, 0.12),
+        roughness: 0.72,
+        thickness: 0.85,
+        ao: 0.82,
+        leaf: false,
+    };
     let rachis = [
         frame.point(Vec3::ZERO),
-        frame.point(Vec3::new(0.0, length * 0.48, length * 0.015)),
-        frame.point(Vec3::new(0.0, length, 0.0)),
+        frame.point(Vec3::new(0.0, length * 0.50, length * 0.012)),
+        frame.point(Vec3::new(0.0, length * 0.98, -length * 0.010)),
     ];
-    push_tube(triangles, &rachis, &[0.0016, 0.0010, 0.00045], 5, material);
+    push_tube(triangles, &rachis, &[0.0018, 0.0010, 0.0004], 5, stem_mat);
+
+    // Crisp pointed braided scale-leaflet silhouette (slender lacy chevrons, NEVER fat paddles!).
     let scale_outline = vec![
-        Vec2::new(0.0, -0.5),
-        Vec2::new(0.50, -0.18),
-        Vec2::new(0.34, 0.28),
-        Vec2::new(0.0, 0.5),
-        Vec2::new(-0.34, 0.28),
-        Vec2::new(-0.50, -0.18),
+        Vec2::new(0.0, -0.50),
+        Vec2::new(0.26, -0.14),
+        Vec2::new(0.18, 0.26),
+        Vec2::new(0.0, 0.50),
+        Vec2::new(-0.18, 0.26),
+        Vec2::new(-0.26, -0.14),
     ];
-    for pair in 1..=10 {
-        let along = pair as f32 / 11.0;
+
+    let lateral_pairs = 8;
+    for pair in 0..lateral_pairs {
+        let along = 0.08 + 0.84 * pair as f32 / (lateral_pairs - 1) as f32;
+        let env =
+            (1.0 - along * 0.72).max(0.22) * (0.72 + 0.28 * (along * std::f32::consts::PI).sin());
         for side in [-1.0_f32, 1.0] {
-            let base = frame.point(Vec3::new(0.0, length * along, 0.0));
-            let dir = (frame.y * (0.52 - along * 0.14)
-                + frame.x * (side * (0.84 - along * 0.10))
-                + frame.z * rng.range(-0.18, 0.18))
+            let stagger = if side > 0.0 { 0.03 } else { 0.0 };
+            let t_base = (along + stagger).min(0.95);
+            let branch_base = frame.point(Vec3::new(0.0, length * t_base, 0.0));
+            let branch_dir = (frame.y * (0.72 + along * 0.12)
+                + frame.x * (side * (0.68 - along * 0.14))
+                + frame.z * rng.range(-0.08, 0.08))
             .normalize_or_zero();
-            let scale_len = length * rng.range(0.25, 0.35) * (1.0 - along * 0.20);
-            let scale_frame = leaf_frame(base, dir, side * rng.range(-0.30, 0.30));
-            let mut scale_material = material;
-            scale_material.front = material
+            let branch_len = length * 0.34 * env * rng.range(0.88, 1.12);
+            let branch_end = branch_base + branch_dir * branch_len;
+            push_tube(
+                triangles,
+                &[branch_base, branch_end],
+                &[0.0009, 0.00035],
+                4,
+                stem_mat,
+            );
+
+            // Fine overlapping feathered sub-pinnae along each lateral cedar branchlet.
+            let sub_steps = 5;
+            let lat_frame = leaf_frame(branch_base, branch_dir, side * rng.range(-0.14, 0.14));
+            for s in 0..sub_steps {
+                let st = 0.12 + 0.84 * s as f32 / (sub_steps - 1) as f32;
+                let sub_origin = branch_base + branch_dir * (branch_len * st);
+                for sub_side in [-1.0_f32, 1.0] {
+                    let sub_dir = (lat_frame.y * 0.76
+                        + lat_frame.x * (sub_side * 0.64)
+                        + lat_frame.z * rng.range(-0.08, 0.08))
+                    .normalize_or_zero();
+                    let pinna_len = branch_len * (0.46 - 0.18 * st) * rng.range(0.88, 1.12);
+                    let mut pinna_mat = material;
+                    let tip_mix =
+                        (along * 0.45 + st * 0.40 + rng.range(0.0, 0.14)).clamp(0.0, 0.82);
+                    pinna_mat.front = material.front.lerp(material.tip, tip_mix);
+                    pinna_mat.back = material.back.lerp(material.tip, tip_mix * 0.55);
+                    push_leaf(
+                        triangles,
+                        &scale_outline,
+                        leaf_frame(sub_origin, sub_dir, sub_side * rng.range(-0.16, 0.16)),
+                        pinna_len,
+                        pinna_len * 0.36,
+                        pinna_mat,
+                    );
+                }
+            }
+            // Pointed feathery tip on every lateral branchlet.
+            let mut tip_mat = material;
+            tip_mat.front = material
                 .front
-                .lerp(material.tip, (0.18 + along * 0.48).clamp(0.0, 0.72));
+                .lerp(material.tip, (0.45 + along * 0.40).clamp(0.0, 0.85));
             push_leaf(
                 triangles,
                 &scale_outline,
-                scale_frame,
-                scale_len,
-                scale_len * 0.94,
-                scale_material,
+                leaf_frame(branch_end, branch_dir, 0.0),
+                branch_len * 0.28,
+                branch_len * 0.10,
+                tip_mat,
             );
         }
     }
-    let tip_frame = leaf_frame(
-        frame.point(Vec3::new(0.0, length, 0.0)),
-        frame.y,
-        rng.range(-0.2, 0.2),
-    );
+    // Delicate pointed apical cedar plume at the main rachis tip.
+    let mut apex_mat = material;
+    apex_mat.front = material.front.lerp(material.tip, 0.72);
     push_leaf(
         triangles,
         &scale_outline,
-        tip_frame,
-        length * 0.24,
-        length * 0.20,
-        material,
+        leaf_frame(
+            frame.point(Vec3::new(0.0, length * 0.96, 0.0)),
+            frame.y,
+            0.0,
+        ),
+        length * 0.22,
+        length * 0.075,
+        apex_mat,
     );
 }
 
@@ -412,6 +513,60 @@ fn main_spray_point(t: f32) -> Vec3 {
         -0.48 + 0.98 * t,
         0.030 * (t * std::f32::consts::PI).sin() - 0.012 * (t * 7.0).sin(),
     )
+}
+
+fn build_spray_twigs_for_shape(shape: LeafShape, rng: &mut Rng) -> Vec<SprayTwig> {
+    if matches!(shape, LeafShape::Needle | LeafShape::CedarFrond) {
+        // Feathered horizontal conifer bough fan: central shoot + 6 alternating spreading branchlets.
+        let mut twigs = Vec::new();
+        let main_samples = 18usize;
+        let mut main_points = Vec::with_capacity(main_samples + 1);
+        let mut main_radii = Vec::with_capacity(main_samples + 1);
+        for i in 0..=main_samples {
+            let t = i as f32 / main_samples as f32;
+            main_points.push(Vec3::new(
+                0.022 * (t * 2.5).sin(),
+                -0.48 + 0.96 * t,
+                0.024 * (t * std::f32::consts::PI).sin(),
+            ));
+            main_radii.push(lerp(0.0075, 0.0012, t));
+        }
+        twigs.push(SprayTwig {
+            points: main_points,
+            radii: main_radii,
+        });
+
+        let sub_count = 6usize;
+        for i in 0..sub_count {
+            let t0 = 0.14 + 0.68 * i as f32 / (sub_count - 1) as f32;
+            let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
+            let base = Vec3::new(
+                0.022 * (t0 * 2.5).sin(),
+                -0.48 + 0.96 * t0,
+                0.024 * (t0 * std::f32::consts::PI).sin(),
+            );
+            let angle = side * (0.72 + 0.22 * rng.next_f32()) * (1.08 - 0.34 * t0);
+            let length = (0.76 - 0.34 * t0) * rng.variance_mul(0.10);
+            let dir =
+                Vec3::new(angle.sin(), angle.cos(), rng.range(-0.10, 0.14)).normalize_or_zero();
+            let bend = Vec3::new(
+                side * rng.range(0.02, 0.07),
+                rng.range(-0.04, 0.04),
+                rng.range(-0.04, 0.04),
+            );
+            let samples = 10usize;
+            let mut points = Vec::with_capacity(samples + 1);
+            let mut radii = Vec::with_capacity(samples + 1);
+            for j in 0..=samples {
+                let t = j as f32 / samples as f32;
+                points.push(base + dir * (length * t) + bend * (t * t));
+                radii.push(lerp(0.0032, 0.0006, t));
+            }
+            twigs.push(SprayTwig { points, radii });
+        }
+        return twigs;
+    }
+    build_spray_twigs(rng)
 }
 
 fn build_spray_twigs(rng: &mut Rng) -> Vec<SprayTwig> {
@@ -560,13 +715,18 @@ fn leaf_palette(
         );
     }
     if matches!(shape, LeafShape::BigleafMaple) {
-        let front = cfg * jitter;
+        let moss_green = Vec3::new(0.16, 0.38, 0.09);
+        let sunlit_gold_green = Vec3::new(0.36, 0.50, 0.12);
+        let front = moss_green
+            .lerp(sunlit_gold_green, rng.next_f32())
+            .lerp(cfg, 0.38)
+            * jitter;
         let back = under * rng.range(0.90, 1.08);
         return (
             front,
             back,
-            cfg.lerp(Vec3::new(0.68, 0.74, 0.30), 0.35),
-            cfg.lerp(Vec3::new(0.72, 0.80, 0.26), 0.36),
+            Vec3::new(0.68, 0.76, 0.28),
+            Vec3::new(0.76, 0.80, 0.22),
         );
     }
     let front = Vec3::new(
