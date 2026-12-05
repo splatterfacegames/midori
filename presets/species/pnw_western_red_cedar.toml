@@ -104,12 +104,12 @@ crown_fill = 45
 shell = 0.14
 single_sided = false
 vertex_color = "tint_ao"
-tint_variation = 0.22
-hue_variation = 0.15
-ao_strength = 0.38
+tint_variation = 0.24
+hue_variation = 0.16
+ao_strength = 0.52
 sky_visibility = true
-sky_visibility_strength = 0.65
-roughness = 0.70
+sky_visibility_strength = 0.74
+roughness = 0.72
 
 [textures]
 bark_prompt = "Ancient western red cedar, warm cinnamon fibrous bark with deep flutes and emerald moss"
