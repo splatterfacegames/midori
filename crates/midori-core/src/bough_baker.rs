@@ -427,27 +427,27 @@ fn push_cedar_frond(
 
     // Deep cool-emerald interior shadow pigment for inner rachis axils & occluded back layers.
     let deep_shade = Vec3::new(
-        material.front.x * 0.36,
-        material.front.y * 0.46,
-        material.front.z * 0.50,
+        material.front.x * 0.48,
+        material.front.y * 0.56,
+        material.front.z * 0.58,
     );
 
-    let lateral_pairs = 7;
+    let lateral_pairs = 8;
     for pair in 0..lateral_pairs {
-        let along = 0.07 + 0.85 * pair as f32 / (lateral_pairs - 1) as f32;
+        let along = 0.04 + 0.89 * pair as f32 / (lateral_pairs - 1) as f32;
         let env =
-            (1.0 - along * 0.68).max(0.22) * (0.74 + 0.26 * (along * std::f32::consts::PI).sin());
+            (1.0 - along * 0.66).max(0.22) * (0.76 + 0.24 * (along * std::f32::consts::PI).sin());
         // Layered Z offset: upper/outer branchlets sit forward of lower ones -> genuine 3D depth AO!
         let z_layer = lerp(-0.024, 0.026, along) * length;
         for side in [-1.0_f32, 1.0] {
-            let stagger = if side > 0.0 { 0.032 } else { 0.0 };
+            let stagger = if side > 0.0 { 0.028 } else { 0.0 };
             let t_base = (along + stagger).min(0.95);
             let branch_base = frame.point(Vec3::new(0.0, length * t_base, z_layer));
             let branch_dir = (frame.y * (0.72 + along * 0.12)
                 + frame.x * (side * (0.68 - along * 0.14))
                 + frame.z * rng.range(-0.08, 0.12))
             .normalize_or_zero();
-            let branch_len = length * 0.33 * env * rng.range(0.90, 1.10);
+            let branch_len = length * 0.34 * env * rng.range(0.90, 1.10);
             let branch_end = branch_base + branch_dir * branch_len;
             push_tube(
                 triangles,
@@ -457,38 +457,38 @@ fn push_cedar_frond(
                 stem_mat,
             );
 
-            // Feathery braided scale-leaflets with clear air separation between lateral sprays.
+            // Feathery braided scale-leaflets with crisp air separation between lateral sprays.
             let sub_steps = 6;
             let lat_frame = leaf_frame(branch_base, branch_dir, side * rng.range(-0.15, 0.15));
             for s in 0..sub_steps {
-                let st = 0.08 + 0.88 * s as f32 / (sub_steps - 1) as f32;
+                let st = 0.06 + 0.90 * s as f32 / (sub_steps - 1) as f32;
                 let sub_z = lerp(-0.010, 0.014, st) * branch_len;
                 let sub_origin = branch_base + branch_dir * (branch_len * st) + lat_frame.z * sub_z;
 
-                // Strong radial & axial ambient-occlusion gradient: deep shaded inner axils -> warm sunlit tips!
+                // Luminous radial & axial ambient-occlusion gradient: rich emerald axils -> warm sunlit tips.
                 let radial_open = (along * 0.40 + st * 0.60).clamp(0.0, 1.0);
-                let axil_ao = lerp(0.38, 1.0, radial_open.powf(0.80));
+                let axil_ao = lerp(0.54, 1.0, radial_open.powf(0.75));
 
                 for sub_side in [-1.0_f32, 1.0] {
                     let sub_dir = (lat_frame.y * 0.76
                         + lat_frame.x * (sub_side * 0.64)
                         + lat_frame.z * rng.range(-0.08, 0.10))
                     .normalize_or_zero();
-                    let pinna_len = branch_len * (0.44 - 0.18 * st) * rng.range(0.90, 1.10);
+                    let pinna_len = branch_len * (0.45 - 0.18 * st) * rng.range(0.90, 1.10);
                     let mut pinna_mat = material;
                     let tip_mix =
-                        (along * 0.36 + st * 0.52 + rng.range(-0.02, 0.10)).clamp(0.0, 0.88);
+                        (along * 0.36 + st * 0.54 + rng.range(-0.02, 0.10)).clamp(0.0, 0.90);
                     let sunlit = material.front.lerp(material.tip, tip_mix);
                     pinna_mat.front = deep_shade.lerp(sunlit, axil_ao);
                     pinna_mat.back =
                         deep_shade.lerp(material.back.lerp(material.tip, tip_mix * 0.5), axil_ao);
-                    pinna_mat.ao = (material.ao * lerp(0.48, 1.0, radial_open)).clamp(0.38, 1.0);
+                    pinna_mat.ao = (material.ao * lerp(0.62, 1.0, radial_open)).clamp(0.50, 1.0);
                     push_leaf(
                         triangles,
                         &scale_outline,
                         leaf_frame(sub_origin, sub_dir, sub_side * rng.range(-0.15, 0.15)),
                         pinna_len,
-                        pinna_len * 0.34,
+                        pinna_len * 0.41,
                         pinna_mat,
                     );
                 }
@@ -502,8 +502,8 @@ fn push_cedar_frond(
                 triangles,
                 &scale_outline,
                 leaf_frame(branch_end, branch_dir, 0.0),
-                branch_len * 0.16,
-                branch_len * 0.055,
+                branch_len * 0.17,
+                branch_len * 0.068,
                 tip_mat,
             );
         }
@@ -729,8 +729,8 @@ fn leaf_palette(
         return (
             front,
             back,
-            cfg.lerp(Vec3::new(0.58, 0.66, 0.26), 0.38),
-            cfg.lerp(Vec3::new(0.66, 0.72, 0.24), 0.58),
+            cfg.lerp(Vec3::new(0.56, 0.66, 0.22), 0.42),
+            cfg.lerp(Vec3::new(0.62, 0.72, 0.20), 0.64),
         );
     }
     if matches!(shape, LeafShape::BigleafMaple) {
@@ -1141,12 +1141,17 @@ fn apply_micro_ao(pass: &mut RasterPass) {
             pass.packed.pixels[index * 4 + 2] =
                 (source.pixels[index * 4 + 2] as f32 * ao).round() as u8;
 
-            // Modulate albedo gently toward cool deep shadow (preserve hue saturation, never muddy grey).
-            let shade = (1.0 - raw_occ * 0.72).clamp(0.52, 1.0);
+            // Modulate occluded pixels gently toward cool deep shadow while leaving sunlit tips vibrant.
+            let shade = (1.0 - raw_occ * 0.46).clamp(0.66, 1.0);
+            let cool = 1.0 - shade;
             let px = &mut pass.albedo.pixels[index * 4..index * 4 + 4];
-            px[0] = ((px[0] as f32) * (shade * 0.94)).round().clamp(0.0, 255.0) as u8;
+            px[0] = ((px[0] as f32) * shade * (1.0 - cool * 0.14))
+                .round()
+                .clamp(0.0, 255.0) as u8;
             px[1] = ((px[1] as f32) * shade).round().clamp(0.0, 255.0) as u8;
-            px[2] = ((px[2] as f32) * (shade * 1.06)).round().clamp(0.0, 255.0) as u8;
+            px[2] = ((px[2] as f32) * (shade * (1.0 + cool * 0.16)).min(1.0))
+                .round()
+                .clamp(0.0, 255.0) as u8;
         }
     }
 }

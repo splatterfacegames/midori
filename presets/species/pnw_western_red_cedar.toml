@@ -34,40 +34,40 @@ buttress = 1.48
 shape = "conical"
 offset = 0.08
 density = 1.0
-width_ratio = 1.18
+width_ratio = 1.24
 
 [branches.level1]
-count = 32
-length = 6.2
+count = 34
+length = 6.6
 length_variance = 0.24
-radius_ratio = 0.36
+radius_ratio = 0.34
 taper = 0.76
-angle = 82.0
-angle_variance = 8.0
+angle = 88.0
+angle_variance = 7.0
 rotation = 137.5
-gravity = -0.22
-curve = 18.0
-curve_variance = 4.5
-curve_back = 30.0
+gravity = -0.10
+curve = 6.0
+curve_variance = 3.0
+curve_back = 10.0
 segments = 5
-tip_upturn = 34.0
-whorl_spacing_variance = 0.22
+tip_upturn = 22.0
+whorl_spacing_variance = 0.28
 
 [branches.level2]
 count = 6
-length = 2.25
+length = 2.35
 length_variance = 0.22
 radius_ratio = 0.46
 taper = 0.72
 angle = 58.0
 angle_variance = 10.0
 rotation = 137.5
-gravity = -0.24
-curve = 8.0
-curve_variance = 3.5
-curve_back = 12.0
+gravity = -0.14
+curve = 6.0
+curve_variance = 3.0
+curve_back = 8.0
 segments = 3
-tip_upturn = 18.0
+tip_upturn = 14.0
 
 [branches.level3]
 count = 2
@@ -106,20 +106,20 @@ single_sided = false
 vertex_color = "tint_ao"
 tint_variation = 0.24
 hue_variation = 0.16
-ao_strength = 0.52
+ao_strength = 0.44
 sky_visibility = true
-sky_visibility_strength = 0.74
+sky_visibility_strength = 0.68
 roughness = 0.72
 
 [textures]
 bark_prompt = "Ancient western red cedar, warm cinnamon fibrous bark with deep flutes and emerald moss"
-leaf_prompt = "Thuja plicata lacy bipinnate scale-leaf cedar fronds, deep emerald with golden-green sunlit tips"
+leaf_prompt = "Thuja plicata lacy bipinnate scale-leaf cedar fronds, warm emerald with sunlit golden-green tips"
 resolution = 1024
 bark_style = "stringy"
 leaf_shape = "cedar_frond"
 leaf_card = "cluster"
 bark_color = [0.38, 0.21, 0.13]
-leaf_color = [0.12, 0.30, 0.12]
+leaf_color = [0.16, 0.36, 0.12]
 leaf_underside_color = [0.19, 0.38, 0.17]
 bough_baker = true
 bough_resolution = 1024
