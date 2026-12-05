@@ -409,9 +409,9 @@ fn push_cedar_frond(
         leaf: false,
     };
     let rachis = [
-        frame.point(Vec3::new(0.0, 0.0, -length * 0.018)),
-        frame.point(Vec3::new(0.0, length * 0.50, length * 0.016)),
-        frame.point(Vec3::new(0.0, length * 0.98, length * 0.004)),
+        frame.point(Vec3::new(0.0, 0.0, -length * 0.032)),
+        frame.point(Vec3::new(0.0, length * 0.50, length * 0.052)),
+        frame.point(Vec3::new(0.0, length * 0.98, length * 0.012)),
     ];
     push_tube(triangles, &rachis, &[0.0020, 0.0011, 0.0004], 5, stem_mat);
 
@@ -437,32 +437,37 @@ fn push_cedar_frond(
         let along = 0.04 + 0.89 * pair as f32 / (lateral_pairs - 1) as f32;
         let env =
             (1.0 - along * 0.66).max(0.22) * (0.76 + 0.24 * (along * std::f32::consts::PI).sin());
-        // Layered Z offset: upper/outer branchlets sit forward of lower ones -> genuine 3D depth AO!
-        let z_layer = lerp(-0.024, 0.026, along) * length;
+        // Arched shingled Z layering: mid-upper branchlets bow forward over lower ones -> true 3D relief & AO!
+        let arch_z = (along * std::f32::consts::PI).sin() * 0.044;
+        let z_layer = (lerp(-0.028, 0.024, along) + arch_z) * length;
         for side in [-1.0_f32, 1.0] {
             let stagger = if side > 0.0 { 0.028 } else { 0.0 };
             let t_base = (along + stagger).min(0.95);
             let branch_base = frame.point(Vec3::new(0.0, length * t_base, z_layer));
             let branch_dir = (frame.y * (0.72 + along * 0.12)
                 + frame.x * (side * (0.68 - along * 0.14))
-                + frame.z * rng.range(-0.08, 0.12))
+                + frame.z * (0.08 - along * 0.12 + rng.range(-0.04, 0.04)))
             .normalize_or_zero();
             let branch_len = length * 0.34 * env * rng.range(0.90, 1.10);
-            let branch_end = branch_base + branch_dir * branch_len;
+            let branch_mid =
+                branch_base + branch_dir * (branch_len * 0.50) + frame.z * (branch_len * 0.048);
+            let branch_end = branch_base + branch_dir * branch_len - frame.z * (branch_len * 0.018);
             push_tube(
                 triangles,
-                &[branch_base, branch_end],
-                &[0.0009, 0.00032],
+                &[branch_base, branch_mid, branch_end],
+                &[0.0009, 0.0006, 0.00032],
                 4,
                 stem_mat,
             );
 
-            // Feathery braided scale-leaflets with crisp air separation between lateral sprays.
+            // Feathery braided scale-leaflets with cohesive 3D arched lobe roll (survives LOD0 mipmaps!).
             let sub_steps = 6;
-            let lat_frame = leaf_frame(branch_base, branch_dir, side * rng.range(-0.15, 0.15));
+            let lobe_roll = side * (0.30 + 0.14 * (1.0 - along));
+            let lat_frame = leaf_frame(branch_base, branch_dir, lobe_roll);
             for s in 0..sub_steps {
                 let st = 0.06 + 0.90 * s as f32 / (sub_steps - 1) as f32;
-                let sub_z = lerp(-0.010, 0.014, st) * branch_len;
+                let sub_arch = (st * std::f32::consts::PI).sin() * 0.045;
+                let sub_z = (lerp(-0.012, 0.010, st) + sub_arch) * branch_len;
                 let sub_origin = branch_base + branch_dir * (branch_len * st) + lat_frame.z * sub_z;
 
                 // Luminous radial & axial ambient-occlusion gradient: rich emerald axils -> warm sunlit tips.
@@ -470,10 +475,11 @@ fn push_cedar_frond(
                 let axil_ao = lerp(0.54, 1.0, radial_open.powf(0.75));
 
                 for sub_side in [-1.0_f32, 1.0] {
+                    // Cohesive shingled roof-tile pitch so overlapping scales sculpt directional raking light.
                     let sub_dir = (lat_frame.y * 0.76
-                        + lat_frame.x * (sub_side * 0.64)
-                        + lat_frame.z * rng.range(-0.08, 0.10))
-                    .normalize_or_zero();
+                        + lat_frame.x * (sub_side * 0.62)
+                        + lat_frame.z * (0.14 - st * 0.18))
+                        .normalize_or_zero();
                     let pinna_len = branch_len * (0.45 - 0.18 * st) * rng.range(0.90, 1.10);
                     let mut pinna_mat = material;
                     let tip_mix =
@@ -483,10 +489,13 @@ fn push_cedar_frond(
                     pinna_mat.back =
                         deep_shade.lerp(material.back.lerp(material.tip, tip_mix * 0.5), axil_ao);
                     pinna_mat.ao = (material.ao * lerp(0.62, 1.0, radial_open)).clamp(0.50, 1.0);
+                    // Waxy cedar cuticle roughness: slightly lower on outer sunlit scales, rougher inside.
+                    pinna_mat.roughness = lerp(0.52, 0.34, radial_open);
+                    let scale_roll = lobe_roll * 0.55 + sub_side * 0.24;
                     push_leaf(
                         triangles,
                         &scale_outline,
-                        leaf_frame(sub_origin, sub_dir, sub_side * rng.range(-0.15, 0.15)),
+                        leaf_frame(sub_origin, sub_dir, scale_roll),
                         pinna_len,
                         pinna_len * 0.41,
                         pinna_mat,
@@ -498,10 +507,11 @@ fn push_cedar_frond(
             tip_mat.front = material
                 .front
                 .lerp(material.tip, (0.58 + along * 0.32).clamp(0.0, 0.90));
+            tip_mat.roughness = 0.34;
             push_leaf(
                 triangles,
                 &scale_outline,
-                leaf_frame(branch_end, branch_dir, 0.0),
+                leaf_frame(branch_end, branch_dir, lobe_roll * 0.4),
                 branch_len * 0.17,
                 branch_len * 0.068,
                 tip_mat,
@@ -1152,6 +1162,39 @@ fn apply_micro_ao(pass: &mut RasterPass) {
             px[2] = ((px[2] as f32) * (shade * (1.0 + cool * 0.16)).min(1.0))
                 .round()
                 .clamp(0.0, 255.0) as u8;
+
+            // Multi-scale 3D depth-derivative + macro bough cushion normal enhancement:
+            // adds cohesive meso frond ridges & overlapping-layer step bevels that survive LOD0 mipmaps!
+            let sample_z = |sx: i32, sy: i32| -> f32 {
+                let cx = sx.clamp(0, res_i - 1) as u32;
+                let cy = sy.clamp(0, res_i - 1) as u32;
+                let idx = (cy * resolution + cx) as usize;
+                let sz = depth[idx];
+                if sz.is_finite() { sz } else { z }
+            };
+            let dz_dx_fine = (sample_z(x + r_fine, y) - sample_z(x - r_fine, y)) * 18.0;
+            let dz_dy_fine = (sample_z(x, y - r_fine) - sample_z(x, y + r_fine)) * 18.0;
+            let dz_dx_broad = (sample_z(x + r_broad, y) - sample_z(x - r_broad, y)) * 9.0;
+            let dz_dy_broad = (sample_z(x, y - r_broad) - sample_z(x, y + r_broad)) * 9.0;
+            let gx = (dz_dx_fine * 0.45 + dz_dx_broad * 0.55).clamp(-0.75, 0.75);
+            let gy = (dz_dy_fine * 0.45 + dz_dy_broad * 0.55).clamp(-0.75, 0.75);
+            // Macro bough-fan cushion dome: center faces +Z, flanks roll outward, drooping tip curls smoothly.
+            let ux = ((x as f32 + 0.5) / resolution as f32) * 2.0 - 1.0;
+            let uy = 1.0 - ((y as f32 + 0.5) / resolution as f32) * 2.0;
+            let dome = Vec3::new(ux * 0.34, uy * 0.24, 1.0).normalize_or_zero();
+            let depth_n = Vec3::new(-gx, -gy, 1.0).normalize_or_zero();
+
+            let n_off = index * 4;
+            let tri_n = Vec3::new(
+                pass.normal.pixels[n_off] as f32 / 127.5 - 1.0,
+                pass.normal.pixels[n_off + 1] as f32 / 127.5 - 1.0,
+                pass.normal.pixels[n_off + 2] as f32 / 127.5 - 1.0,
+            )
+            .normalize_or_zero();
+            let blended = plus_z_normal(tri_n * 0.54 + depth_n * 0.30 + dome * 0.16);
+            pass.normal.pixels[n_off] = ((blended.x * 0.5 + 0.5) * 255.0).round() as u8;
+            pass.normal.pixels[n_off + 1] = ((blended.y * 0.5 + 0.5) * 255.0).round() as u8;
+            pass.normal.pixels[n_off + 2] = ((blended.z * 0.5 + 0.5) * 255.0).round() as u8;
         }
     }
 }
